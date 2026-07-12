@@ -1,6 +1,8 @@
 #include "ocapps/core/pe.hpp"
+#include <array>
 #include <fstream>
 #include <string_view>
+#include <vector>
 
 namespace ocapps::pe {
 
@@ -11,24 +13,42 @@ namespace ocapps::pe {
             return InstallerType::UNKNOWN;
         }
 
-        if (file.extension() == ".msi" || file.extension() == ".MSI")
-        {
-            return InstallerType::MSI;
-        }
-
         std::ifstream filep(file, std::ios::binary);
         if (!filep.is_open())
         {
             return InstallerType::UNKNOWN;
         }
 
-        // PE HEADER (iirc)
-        std::string buf(16384, '\0');
-        filep.read(&buf[0], buf.size());
+        std::array<unsigned char, 8> magic{};
+        filep.read(reinterpret_cast<char*>(magic.data()), magic.size());
         std::streamsize bytes_read = filep.gcount();
-        buf.resize(static_cast<size_t>(bytes_read));
 
-        std::string_view view(buf);
+        if (bytes_read < 2)
+            return InstallerType::UNKNOWN;
+
+        // MSI -> D0 CF 11 E0 A1 B1 1A E1
+        if (bytes_read >= 8 && magic[0] == 0xD0 && magic[1] == 0xCF && magic[2] == 0x11 && magic[3] == 0xE0 &&
+            magic[4] == 0xA1 && magic[5] == 0xB1 && magic[6] == 0x1A && magic[7] == 0xE1)
+            return InstallerType::MSI;
+
+        if (file.extension() == ".msi" || file.extension() == ".MSI")
+            return InstallerType::MSI;
+
+        // DOS "M Z" (.exe)
+        if (magic[0] != 'M' || magic[1] != 'Z')
+            return InstallerType::UNKNOWN;
+
+        filep.seekg(0, std::ios::beg);
+
+        std::vector<char> buf(65536);
+        filep.read(buf.data(), buf.size());
+        std::streamsize total_read = filep.gcount();
+
+        if (total_read <= 0)
+            return InstallerType::UNKNOWN;
+
+        std::string_view view(buf.data(), static_cast<size_t>(total_read));
+
         if (view.find("Inno Setup") != std::string_view::npos)
             return InstallerType::INNO;
 
@@ -55,4 +75,5 @@ namespace ocapps::pe {
             return "";
         }
     }
+
 } // namespace ocapps::pe
