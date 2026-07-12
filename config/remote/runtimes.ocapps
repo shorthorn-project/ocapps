@@ -1,18 +1,87 @@
 [info]
-name = "System Runtimes"
+name = "System Runtimes & Apps"
 updated_at = "2026-07-03"
 
-[test]
-name = "xp-apps-tui src"
-version = "0.7.7"
-description = "A TUI library for ocapps"
-url = "https://github.com/shorthorn-project/xp-apps-tui/archive/refs/heads/main.zip"
-checksum = "e3b0c44298fc1c149afbf4c8996fb"
-reboot = true
-
-[test.dependencies.universal_crt]
-name = "test"
-version = "10.0.10240"
-url = "https://github.com/shorthorn-project/xp-apps-tui/archive/refs/heads/main.zip"
-checksum = "6f827e8a9fbc1024f8d229e061db"
+[vc_redist_2015]
+name = "Visual C++ Redistributable 2015-2022"
+version = "14.40.33810"
+description = "MSVC runtime libraries for native applications"
+url = "https://example.com/vcredist.exe"
 options = "/qn /norestart"
+
+[dxwebsetup]
+name = "DirectX Web Setup"
+version = "9.0c"
+description = "Microsoft DirectX End-User Runtime"
+url = "https://example.com/dx.exe"
+options = "/Q"
+
+[nvidia_gpu]
+name = "NVIDIA Graphics Drivers"
+version = "536.23"
+description = "Essential drivers for NVidia GeForce video cards"
+url = "https://example.com/nv.exe"
+options = "-s"
+
+[git_win]
+name = "Git for Windows"
+version = "2.41.0"
+description = "Source control management and bash terminal"
+url = "https://example.com/git.exe"
+options = "/VERYSILENT"
+
+[chrome]
+name = "Google Chrome"
+version = "114.0.0"
+description = "Fast and secure web browser by Google"
+url = "https://example.com/chrome.msi"
+options = "/qn"
+
+[firefox]
+name = "Mozilla Firefox"
+version = "115.0.1"
+description = "Open source web browser with privacy features"
+url = "https://example.com/ff.exe"
+options = "/S"
+
+[7zip]
+name = "7-Zip"
+version = "23.01"
+description = "File archiver with a high compression ratio"
+url = "https://example.com/7z.exe"
+options = "/S"
+
+[vlc]
+name = "VLC Media Player"
+version = "3.0.18"
+description = "Free and open source cross-platform multimedia player"
+url = "https://example.com/vlc.exe"
+options = "/L=1033 /S"
+
+[npp]
+name = "Notepad++"
+version = "8.5.4"
+description = "Free source code editor and Notepad replacement"
+url = "https://example.com/npp.exe"
+options = "/S"
+
+[python3]
+name = "Python 3.10"
+version = "3.10.11"
+description = "High-level programming language and interpreter"
+url = "https://example.com/py.exe"
+options = "/quiet"
+
+[jre8]
+name = "Java Runtime Environment 8"
+version = "8u381"
+description = "Run Java applications on your computer"
+url = "https://example.com/jre.exe"
+options = "/s"
+
+[obs]
+name = "OBS Studio"
+version = "29.1.3"
+description = "Software for video recording and live streaming"
+url = "https://example.com/obs.exe"
+options = "/S"

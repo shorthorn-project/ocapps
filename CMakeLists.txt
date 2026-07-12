@@ -50,14 +50,17 @@ set(SOURCES
     src/core/installer.cpp
     src/core/pe.cpp
     src/core/utils.cpp
+    src/core/search.cpp
     src/tui/views.cpp
     src/tui/watchdog.cpp
+    src/cli/args.cpp
+    src/cli/commands.cpp
 )
 
 add_executable(ocapps ${SOURCES})
 
 if(TOOLCHAIN_ROOT)
-    target_include_directories(ocapps SYSTEM PRIVATE
+  target_include_directories(ocapps SYSTEM PRIVATE
         "${TOOLCHAIN_ROOT}/include/c++/15"
         "${TOOLCHAIN_ROOT}/include/c++/15/i686-w64-mingw32"
         "${TOOLCHAIN_ROOT}/include"
@@ -70,6 +73,7 @@ target_include_directories(ocapps PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${rebuildtui_SOURCE_DIR}/include"
     "${rebuildtui_SOURCE_DIR}/include/rebuildTUI"
+    "${OPENSSL_ROOT_DIR}/include"
 )
 
 target_link_libraries(ocapps PRIVATE
