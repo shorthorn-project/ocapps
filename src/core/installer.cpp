@@ -57,27 +57,27 @@ namespace ocapps::installer {
             std::string op;
             std::string ver;
 
-            if (constraint.rfind(">=", 0) == 0)
+            if (constraint.starts_with(">="))
             {
                 op = ">=";
                 ver = constraint.substr(2);
             }
-            else if (constraint.rfind("<=", 0) == 0)
+            else if (constraint.starts_with("<="))
             {
                 op = "<=";
                 ver = constraint.substr(2);
             }
-            else if (constraint.rfind('>') == 0)
+            else if (constraint.starts_with('>'))
             {
                 op = ">";
                 ver = constraint.substr(1);
             }
-            else if (constraint.rfind('<') == 0)
+            else if (constraint.starts_with('<'))
             {
                 op = "<";
                 ver = constraint.substr(1);
             }
-            else if (constraint.rfind('=') == 0)
+            else if (constraint.starts_with('='))
             {
                 op = "=";
                 ver = constraint.substr(1);
@@ -156,7 +156,7 @@ namespace ocapps::installer {
                                              get_installed_version);
                     else
                     {
-                        model::Application app{.id = dep.id,
+                        model::Application f_app{.id = dep.id,
                                                .repo_id = app.repo_id,
                                                .name = dep.name,
                                                .version = dep.version,
@@ -164,7 +164,7 @@ namespace ocapps::installer {
                                                .checksum = dep.checksum,
                                                .options = dep.options};
 
-                        resolve_dependencies(app, repos, visited, visiting, install_queue, is_installed,
+                        resolve_dependencies(f_app, repos, visited, visiting, install_queue, is_installed,
                                              get_installed_version);
                     }
                 }
