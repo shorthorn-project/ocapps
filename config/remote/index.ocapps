@@ -1,0 +1,7 @@
+[info]
+name = "Official repo"
+author = "shorthorn-project"
+updated_at = "2026-07-03"
+
+[categories]
+runtimes = "runtimes.ocapps"

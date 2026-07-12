@@ -9,6 +9,7 @@ include(FetchContent)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(CPR_USE_SYSTEM_CURL OFF CACHE BOOL "" FORCE)
 set(CPR_ENABLE_CURL_HTTP_ONLY ON CACHE BOOL "" FORCE)
@@ -48,9 +49,22 @@ set(SOURCES
     src/core/db.cpp
     src/core/installer.cpp
     src/core/pe.cpp
+    src/core/utils.cpp
+    src/tui/views.cpp
+    src/tui/watchdog.cpp
 )
 
 add_executable(ocapps ${SOURCES})
+
+if(TOOLCHAIN_ROOT)
+    target_include_directories(ocapps SYSTEM PRIVATE
+        "${TOOLCHAIN_ROOT}/include/c++/15"
+        "${TOOLCHAIN_ROOT}/include/c++/15/i686-w64-mingw32"
+        "${TOOLCHAIN_ROOT}/include"
+        "${TOOLCHAIN_ROOT}/lib/gcc/i686-w64-mingw32/15/include"
+        "${TOOLCHAIN_ROOT}/lib/gcc/i686-w64-mingw32/15/include-fixed"
+    )
+endif()
 
 target_include_directories(ocapps PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -61,4 +75,10 @@ target_include_directories(ocapps PRIVATE
 target_link_libraries(ocapps PRIVATE
     rebuildTUI::rebuildTUI
     cpr::cpr
+)
+
+add_custom_command(TARGET ocapps POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/config"
+        "$<TARGET_FILE_DIR:ocapps>/config"
 )

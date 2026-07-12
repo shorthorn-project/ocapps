@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fmt/format.h>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -75,5 +76,13 @@ namespace ocapps::model {
         std::string author;
         std::string updated_at;
         std::vector<std::pair<std::string, std::string>> categories;
+    };
+
+    struct AppConfig
+    {
+        std::filesystem::path app_dir;
+        std::filesystem::path config_path;
+        std::filesystem::path cache_dir;
+        std::filesystem::path db_path;
     };
 } // namespace ocapps::model

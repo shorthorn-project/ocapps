@@ -1,0 +1,18 @@
+[info]
+name = "System Runtimes"
+updated_at = "2026-07-03"
+
+[test]
+name = "xp-apps-tui src"
+version = "0.7.7"
+description = "A TUI library for ocapps"
+url = "https://github.com/shorthorn-project/xp-apps-tui/archive/refs/heads/main.zip"
+checksum = "e3b0c44298fc1c149afbf4c8996fb"
+reboot = true
+
+[test.dependencies.universal_crt]
+name = "test"
+version = "10.0.10240"
+url = "https://github.com/shorthorn-project/xp-apps-tui/archive/refs/heads/main.zip"
+checksum = "6f827e8a9fbc1024f8d229e061db"
+options = "/qn /norestart"
