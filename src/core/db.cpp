@@ -2,6 +2,7 @@
 #include <fstream>
 
 namespace ocapps::db {
+
     std::string StateDB::trim(std::string s)
     {
         s.erase(0, s.find_first_not_of(" \t\r\n"));
@@ -9,28 +10,29 @@ namespace ocapps::db {
         return s;
     }
 
-    StateDB::StateDB(std::filesystem::path db_path) : db_path_(std::move(db_path.string())) { load(); }
+    StateDB::StateDB(std::filesystem::path db_path) : db_path_(std::move(db_path)) { load(); }
 
     void StateDB::load()
     {
         cache_.clear();
-        
+
         std::ifstream file(db_path_.string());
         if (!file.is_open())
             return;
 
         std::string line;
         std::string cur_s;
-        std::map<std::string, std::map<std::string, std::string>> parsed;
+        std::unordered_map<std::string, std::unordered_map<std::string, std::string>> parsed;
 
         while (std::getline(file, line))
         {
             line.erase(0, line.find_first_not_of(" \t\r\n"));
             line.erase(line.find_last_not_of(" \t\r\n") + 1);
-            if (line.empty() || line[0] == ';' || line[0] == '#')
+
+            if (line.empty() || line.starts_with(';') || line.starts_with('#'))
                 continue;
 
-            if (line.front() == '[' && line.back() == ']')
+            if (line.starts_with('[') && line.ends_with(']'))
             {
                 cur_s = line.substr(1, line.size() - 2);
                 parsed[cur_s];
@@ -38,13 +40,12 @@ namespace ocapps::db {
             else
             {
                 size_t eq_pos = line.find('=');
-
                 if (eq_pos != std::string::npos)
                 {
                     auto key = trim(line.substr(0, eq_pos));
                     auto val = trim(line.substr(eq_pos + 1));
 
-                    if (val.size() >= 2 && val.front() == '"' && val.back() == '"')
+                    if (val.size() >= 2 && val.starts_with('"') && val.ends_with('"'))
                         val = val.substr(1, val.size() - 2);
 
                     if (!cur_s.empty())
@@ -69,6 +70,9 @@ namespace ocapps::db {
 
     void StateDB::save() const
     {
+        if (db_path_.has_parent_path())
+            std::filesystem::create_directories(db_path_.parent_path());
+
         std::ofstream file(db_path_.string());
         if (!file.is_open())
             return;
@@ -79,7 +83,7 @@ namespace ocapps::db {
                  << "uninstall_key = \"" << app.uninstall_key << "\"\n\n";
     }
 
-    bool StateDB::is_installed(const std::string& app_id) const { return cache_.count(app_id) > 0; }
+    bool StateDB::is_installed(const std::string& app_id) const { return cache_.find(app_id) != cache_.end(); }
 
     std::string StateDB::get_version(const std::string& app_id) const
     {

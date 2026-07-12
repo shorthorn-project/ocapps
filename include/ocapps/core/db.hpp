@@ -1,10 +1,11 @@
 #pragma once
 
 #include <filesystem>
-#include <map>
 #include <string>
+#include <unordered_map>
 
 namespace ocapps::db {
+
     struct InstalledApp
     {
         std::string id;
@@ -16,7 +17,7 @@ namespace ocapps::db {
     {
     private:
         std::filesystem::path db_path_;
-        std::map<std::string, InstalledApp> cache_;
+        std::unordered_map<std::string, InstalledApp> cache_;
 
         static std::string trim(std::string s);
 
@@ -32,4 +33,5 @@ namespace ocapps::db {
         void register_install(const std::string& app_id, const std::string& version, const std::string& uninstall_key);
         void unregister_install(const std::string& app_id);
     };
+
 } // namespace ocapps::db
