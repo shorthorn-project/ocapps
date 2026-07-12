@@ -12,4 +12,6 @@ namespace ocapps::utils {
 
     model::AppConfig initialize_config();
 
+    std::string calculate_sha256(const std::filesystem::path& file_path);
+
 } // namespace ocapps::utils
