@@ -1,0 +1,23 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\CMakeFiles\32983352e78778a6d7c89e62bb8304b3\libcurl-symbols.md.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\CMakeFiles\32983352e78778a6d7c89e62bb8304b3\curl_easy_cleanup.3.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\CMakeFiles\0ac7387abd738c9545e9dbd371673753\curl-man.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\curl-src\docs\libcurl\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\build_libcpr\cpr\build\_deps\curl-build\docs\libcurl\CMakeFiles\curl-man" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{8917A683-BD0E-367C-A551-1E10F9A35172}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

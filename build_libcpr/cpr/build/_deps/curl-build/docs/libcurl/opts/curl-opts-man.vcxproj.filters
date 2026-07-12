@@ -1,0 +1,26 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\CMakeFiles\cc6b8810d2ff27fe4a4abe3267b260e4\CURLINFO_ACTIVESOCKET.3.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\CMakeFiles\cc6b8810d2ff27fe4a4abe3267b260e4\CURLOPT_IOCTLFUNCTION.3.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\CMakeFiles\cc6b8810d2ff27fe4a4abe3267b260e4\CURLOPT_XFERINFOFUNCTION.3.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\CMakeFiles\24c675472ae8c194476840a23cef3f9a\curl-opts-man.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\curl-src\docs\libcurl\opts\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\build_libcpr\cpr\build\_deps\curl-build\docs\libcurl\opts\CMakeFiles\curl-opts-man" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{8917A683-BD0E-367C-A551-1E10F9A35172}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

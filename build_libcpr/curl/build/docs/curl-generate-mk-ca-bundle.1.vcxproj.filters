@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\build_libcpr\curl\build\CMakeFiles\67dc5761aed5791685ed447160ca8ff6\mk-ca-bundle.1.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\curl\build\CMakeFiles\bf827aa243e59410a2a2ec52798d68cd\curl-generate-mk-ca-bundle.1.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\curl\docs\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\build_libcpr\curl\build\docs\CMakeFiles\curl-generate-mk-ca-bundle.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{B6F3E7F0-BB77-32F8-B321-C3E189BF2B09}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

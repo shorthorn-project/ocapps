@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/curl-populate"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/17f90f1944a9eb001a679bf7dea29e09/curl-populate.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/c89d7e162081324f977c5a76fef79c03/curl-populate-complete.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/ea4d0aafac6e256d7e739782cbee7830/curl-populate-build.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/ea4d0aafac6e256d7e739782cbee7830/curl-populate-configure.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/ea4d0aafac6e256d7e739782cbee7830/curl-populate-download.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/ea4d0aafac6e256d7e739782cbee7830/curl-populate-install.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/ea4d0aafac6e256d7e739782cbee7830/curl-populate-mkdir.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/ea4d0aafac6e256d7e739782cbee7830/curl-populate-patch.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/ea4d0aafac6e256d7e739782cbee7830/curl-populate-test.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/curl-subbuild/CMakeFiles/ea4d0aafac6e256d7e739782cbee7830/curl-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"curl-populate"
+		],
+		"name" : "curl-populate"
+	}
+}

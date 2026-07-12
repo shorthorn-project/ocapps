@@ -1,0 +1,4 @@
+# CMake generation dependency list for this directory.
+C:/build_libcpr/curl/build/tests/server/Makefile.inc.cmake
+C:/build_libcpr/curl/tests/server/CMakeLists.txt
+C:/build_libcpr/curl/tests/server/Makefile.inc

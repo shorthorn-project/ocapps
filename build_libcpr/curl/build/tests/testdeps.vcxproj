@@ -1,0 +1,1150 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="MinSizeRel|Win32">
+      <Configuration>MinSizeRel</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="RelWithDebInfo|Win32">
+      <Configuration>RelWithDebInfo</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{8CF5DBC0-32EF-33FF-8CCD-F1F6EBD4A8DF}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <Platform>Win32</Platform>
+    <ProjectName>testdeps</ProjectName>
+    <VCProjectUpgraderObjectName>NoUpgrade</VCProjectUpgraderObjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v141_xp</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v141_xp</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|Win32'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v141_xp</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|Win32'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v141_xp</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.20506.1</_ProjectFileVersion>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|Win32'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|Win32'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <Midl>
+      <AdditionalIncludeDirectories>C:\build_libcpr\curl\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <Midl>
+      <AdditionalIncludeDirectories>C:\build_libcpr\curl\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|Win32'">
+    <Midl>
+      <AdditionalIncludeDirectories>C:\build_libcpr\curl\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|Win32'">
+    <Midl>
+      <AdditionalIncludeDirectories>C:\build_libcpr\curl\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\build_libcpr\curl\tests\CMakeLists.txt">
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Building Custom Rule C:/build_libcpr/curl/tests/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/build_libcpr/curl -BC:/build_libcpr/curl/build --check-stamp-file C:/build_libcpr/curl/build/tests/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">C:\build_libcpr\curl\build\tests\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Building Custom Rule C:/build_libcpr/curl/tests/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/build_libcpr/curl -BC:/build_libcpr/curl/build --check-stamp-file C:/build_libcpr/curl/build/tests/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">C:\build_libcpr\curl\build\tests\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|Win32'">Building Custom Rule C:/build_libcpr/curl/tests/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|Win32'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/build_libcpr/curl -BC:/build_libcpr/curl/build --check-stamp-file C:/build_libcpr/curl/build/tests/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|Win32'">%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|Win32'">C:\build_libcpr\curl\build\tests\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|Win32'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|Win32'">Building Custom Rule C:/build_libcpr/curl/tests/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|Win32'">setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/build_libcpr/curl -BC:/build_libcpr/curl/build --check-stamp-file C:/build_libcpr/curl/build/tests/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|Win32'">%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|Win32'">C:\build_libcpr\curl\build\tests\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|Win32'">false</LinkObjects>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+  <ItemGroup />
+  <ItemGroup>
+    <ProjectReference Include="C:\build_libcpr\curl\build\ZERO_CHECK.vcxproj">
+      <Project>{A77BAAAE-76B8-3307-BD1B-12651B6CC76C}</Project>
+      <Name>ZERO_CHECK</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\chkhostname.vcxproj">
+      <Project>{BA77AD50-E7A5-3014-AFA1-B7508668110C}</Project>
+      <Name>chkhostname</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\disabled.vcxproj">
+      <Project>{94FA8D1C-E625-3131-8003-024CFC3B1FF7}</Project>
+      <Name>disabled</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\fake_ntlm.vcxproj">
+      <Project>{288E1A78-F56F-3300-A895-35F032A771EC}</Project>
+      <Name>fake_ntlm</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\getpart.vcxproj">
+      <Project>{AFDFE605-7C62-37A6-AC04-E1D38A82B881}</Project>
+      <Name>getpart</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1156.vcxproj">
+      <Project>{775B9DEC-86C1-3CF2-B231-C9F7EF9499D0}</Project>
+      <Name>lib1156</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1301.vcxproj">
+      <Project>{8E4B3AB0-2640-34CA-A2B4-80A2E8F0F557}</Project>
+      <Name>lib1301</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1500.vcxproj">
+      <Project>{8AFEF78C-C608-38B5-9084-A8EAF305CE15}</Project>
+      <Name>lib1500</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1501.vcxproj">
+      <Project>{20638FFA-9B0F-354C-AAB7-56B2378FD4A2}</Project>
+      <Name>lib1501</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1502.vcxproj">
+      <Project>{CE528B7C-A722-31B1-9F2A-78A16C2D6287}</Project>
+      <Name>lib1502</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1503.vcxproj">
+      <Project>{D103021C-67FD-3B45-8724-5CAC004E3D85}</Project>
+      <Name>lib1503</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1504.vcxproj">
+      <Project>{8DCC8BD4-AEDE-3ED1-8962-E2AD910F05D2}</Project>
+      <Name>lib1504</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1505.vcxproj">
+      <Project>{43016B4D-AB4A-3A53-AB4A-3988118390C2}</Project>
+      <Name>lib1505</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1506.vcxproj">
+      <Project>{26ACE499-3234-368C-86BD-7255C262A3DD}</Project>
+      <Name>lib1506</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1507.vcxproj">
+      <Project>{484B7DB8-7AB6-31B8-89A7-B00FBCFD1D27}</Project>
+      <Name>lib1507</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1508.vcxproj">
+      <Project>{F844A797-EB04-32E2-A843-320773F0F9D7}</Project>
+      <Name>lib1508</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1509.vcxproj">
+      <Project>{E6ECC756-EA58-3335-995C-0D361AE740E1}</Project>
+      <Name>lib1509</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1510.vcxproj">
+      <Project>{9C9796D0-EF62-3394-9411-D4B226BD6A78}</Project>
+      <Name>lib1510</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1511.vcxproj">
+      <Project>{A3D92BF5-9F60-3F4F-9721-F35FED6313AD}</Project>
+      <Name>lib1511</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1512.vcxproj">
+      <Project>{59A77729-18B8-33F9-BC80-BCAA85C023B2}</Project>
+      <Name>lib1512</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1513.vcxproj">
+      <Project>{7A41932C-95BE-3B06-B59E-125D49FC6A91}</Project>
+      <Name>lib1513</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1514.vcxproj">
+      <Project>{CC86FA61-2363-36C9-87B2-6A5D0CE3A859}</Project>
+      <Name>lib1514</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1515.vcxproj">
+      <Project>{A69A4F7B-71EB-3633-8A4A-B18DFF73B305}</Project>
+      <Name>lib1515</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1517.vcxproj">
+      <Project>{B1F0CD50-74AE-39B5-B4F1-F0B93AA89E9C}</Project>
+      <Name>lib1517</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1518.vcxproj">
+      <Project>{5129FA3F-F304-3CD1-8BDC-132D4B04BF6A}</Project>
+      <Name>lib1518</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1520.vcxproj">
+      <Project>{82524C1A-9C5C-30EA-9813-C33196AF6362}</Project>
+      <Name>lib1520</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1521.vcxproj">
+      <Project>{2DD85343-048B-3F3C-A21F-2693C2A7B605}</Project>
+      <Name>lib1521</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1522.vcxproj">
+      <Project>{889D10C9-F9AB-304E-B854-CECF37F0870B}</Project>
+      <Name>lib1522</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1523.vcxproj">
+      <Project>{E617E52B-A44E-36CE-82FC-203D5E11BAF7}</Project>
+      <Name>lib1523</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1525.vcxproj">
+      <Project>{30AC9D00-D5B3-3C8B-A2F5-30674DA04366}</Project>
+      <Name>lib1525</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1526.vcxproj">
+      <Project>{99FF6D8D-9B1B-3A35-AE9E-924C89F8B031}</Project>
+      <Name>lib1526</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1527.vcxproj">
+      <Project>{68E2EC06-CE80-3AA3-81DB-F5BD031EB769}</Project>
+      <Name>lib1527</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1528.vcxproj">
+      <Project>{DF9B9145-0A6A-3332-99C1-0B44EC773D94}</Project>
+      <Name>lib1528</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1529.vcxproj">
+      <Project>{FB4AC41F-FB60-3639-A7BD-A4B29E429DD2}</Project>
+      <Name>lib1529</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1530.vcxproj">
+      <Project>{1409FFDD-08E8-3B6C-BD46-385A39475742}</Project>
+      <Name>lib1530</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1531.vcxproj">
+      <Project>{E72978E0-58A0-305B-B3B6-00DA9AD3F009}</Project>
+      <Name>lib1531</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1532.vcxproj">
+      <Project>{B7B886BA-79D4-30F3-B0C4-A3805868B75C}</Project>
+      <Name>lib1532</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1533.vcxproj">
+      <Project>{D0E97659-506E-30C5-9470-AB586FFE654F}</Project>
+      <Name>lib1533</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1534.vcxproj">
+      <Project>{0F90097A-C112-380B-B630-522BBA1B2D2A}</Project>
+      <Name>lib1534</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1535.vcxproj">
+      <Project>{CB508474-0681-3B9D-8D8C-BC775E7D068F}</Project>
+      <Name>lib1535</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1536.vcxproj">
+      <Project>{C4AD4267-405A-36D0-8446-B9C4665E9CA7}</Project>
+      <Name>lib1536</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1537.vcxproj">
+      <Project>{0F0558CC-BFDB-358B-8F15-520E75ED7A07}</Project>
+      <Name>lib1537</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1538.vcxproj">
+      <Project>{896AAA01-E4D6-3D82-8333-38C794303CDF}</Project>
+      <Name>lib1538</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1539.vcxproj">
+      <Project>{DC18DB6C-3D12-333B-BE0A-E9579F8791D6}</Project>
+      <Name>lib1539</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1540.vcxproj">
+      <Project>{BAC10D10-385B-32EE-B34F-3A0EF7A9F975}</Project>
+      <Name>lib1540</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1541.vcxproj">
+      <Project>{3DEC4536-D77A-375C-AF1C-B05C1A908EEE}</Project>
+      <Name>lib1541</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1542.vcxproj">
+      <Project>{5726C936-8870-3CAF-BC4D-FF476BD3D00E}</Project>
+      <Name>lib1542</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1543.vcxproj">
+      <Project>{9397D0DC-7A62-30B3-B0AD-368A0A830CB2}</Project>
+      <Name>lib1543</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1545.vcxproj">
+      <Project>{422994BF-B2B8-3C76-8094-B796C907B0A5}</Project>
+      <Name>lib1545</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1550.vcxproj">
+      <Project>{85B8532F-C0FC-3694-A94B-A15C15104F4C}</Project>
+      <Name>lib1550</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1551.vcxproj">
+      <Project>{CEAA5857-CECF-3837-A1EF-BE47D7FD178C}</Project>
+      <Name>lib1551</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1552.vcxproj">
+      <Project>{6DEDCD04-931B-3373-99CA-682384B27465}</Project>
+      <Name>lib1552</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1553.vcxproj">
+      <Project>{EDD7AF4E-3D69-3105-BCF4-6DEB7F14424A}</Project>
+      <Name>lib1553</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1554.vcxproj">
+      <Project>{B1C3E4B8-4B62-32CA-96D7-63AB5C21F3F2}</Project>
+      <Name>lib1554</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1555.vcxproj">
+      <Project>{44CC53E3-E620-3A08-8623-584E553B1D9E}</Project>
+      <Name>lib1555</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1556.vcxproj">
+      <Project>{79A75648-C969-3FE7-BD02-A4FE37A5E7DC}</Project>
+      <Name>lib1556</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1557.vcxproj">
+      <Project>{11AF3D09-0BDF-3801-B5DC-1EE3D5F2147F}</Project>
+      <Name>lib1557</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1558.vcxproj">
+      <Project>{643B3A37-1A74-3A20-B2A8-AC025822CC0D}</Project>
+      <Name>lib1558</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1559.vcxproj">
+      <Project>{B17AF34B-FFFA-3550-A631-03F1ABDA8401}</Project>
+      <Name>lib1559</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1560.vcxproj">
+      <Project>{5929C3B8-3883-389F-92FB-FE835A2DE353}</Project>
+      <Name>lib1560</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1564.vcxproj">
+      <Project>{66FCF534-E353-3373-888E-CEA4F3EF7E78}</Project>
+      <Name>lib1564</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1565.vcxproj">
+      <Project>{0DA43901-FC0F-37F6-BE91-1E10BA13BE37}</Project>
+      <Name>lib1565</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1567.vcxproj">
+      <Project>{F33B5DD4-A1B5-3B83-A630-65E9A81FBE8A}</Project>
+      <Name>lib1567</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1568.vcxproj">
+      <Project>{D4915C1E-9E35-33EE-B939-8322AD569F59}</Project>
+      <Name>lib1568</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1569.vcxproj">
+      <Project>{E4227F66-71E9-33D4-81D6-1F6F0546A424}</Project>
+      <Name>lib1569</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1591.vcxproj">
+      <Project>{D643B95D-2008-3687-A3AC-2EB292343E05}</Project>
+      <Name>lib1591</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1592.vcxproj">
+      <Project>{00D65C2C-FC03-36E8-9347-7D30D7397175}</Project>
+      <Name>lib1592</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1593.vcxproj">
+      <Project>{BCD14FEF-1012-3172-A868-0A66AD7006E7}</Project>
+      <Name>lib1593</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1594.vcxproj">
+      <Project>{435A0221-1BD4-3B82-B8FB-C0C1CA904A3B}</Project>
+      <Name>lib1594</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1596.vcxproj">
+      <Project>{418C3FCF-01DA-3123-AC22-BEA6DDDF98E6}</Project>
+      <Name>lib1596</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1597.vcxproj">
+      <Project>{D47A1E31-4E0B-3A5C-AEA6-97B82C8167C1}</Project>
+      <Name>lib1597</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1598.vcxproj">
+      <Project>{F55C9F30-62C3-37B0-A706-068667337CCE}</Project>
+      <Name>lib1598</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1662.vcxproj">
+      <Project>{8DA882A0-C862-330C-9AE2-DFDBFF522F15}</Project>
+      <Name>lib1662</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1900.vcxproj">
+      <Project>{3F6943F4-21B6-35EC-A98E-3CD4117AC2D2}</Project>
+      <Name>lib1900</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1901.vcxproj">
+      <Project>{14690F00-A907-30C4-A7F1-0B200628E048}</Project>
+      <Name>lib1901</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1903.vcxproj">
+      <Project>{A16848F2-8FC4-303D-BB55-AF157238D43F}</Project>
+      <Name>lib1903</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1905.vcxproj">
+      <Project>{CA51BA46-B27E-3A0B-AA47-2AE92E54C5FE}</Project>
+      <Name>lib1905</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1906.vcxproj">
+      <Project>{02B04A69-BA6C-3420-BAE1-CCC021A0148C}</Project>
+      <Name>lib1906</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1907.vcxproj">
+      <Project>{B68BA694-7A37-330B-8471-60287014FFD9}</Project>
+      <Name>lib1907</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1908.vcxproj">
+      <Project>{5CBD6D4B-EAAC-39BF-8575-A2302666C451}</Project>
+      <Name>lib1908</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1910.vcxproj">
+      <Project>{173154A4-7F5E-36F8-9CD4-A5A247CC2741}</Project>
+      <Name>lib1910</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1911.vcxproj">
+      <Project>{D57258D0-4DDC-389E-BA7B-6FF09DB8A350}</Project>
+      <Name>lib1911</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1912.vcxproj">
+      <Project>{3DB40AA2-6A89-3425-A863-36CD3017BC74}</Project>
+      <Name>lib1912</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1913.vcxproj">
+      <Project>{FBA02F84-06E7-316F-BB17-9C7AA485B9E2}</Project>
+      <Name>lib1913</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1915.vcxproj">
+      <Project>{9C67D2D2-049C-3992-BCFC-729D4568BE4A}</Project>
+      <Name>lib1915</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1916.vcxproj">
+      <Project>{36454289-1607-31B3-BFC6-5A42043ECE6F}</Project>
+      <Name>lib1916</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1917.vcxproj">
+      <Project>{335EB41A-43AE-309B-99CF-D213F4C26250}</Project>
+      <Name>lib1917</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1918.vcxproj">
+      <Project>{CD87C994-1069-3D35-8EF7-8B74A54F78DE}</Project>
+      <Name>lib1918</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1919.vcxproj">
+      <Project>{94CC8776-A3C6-3552-B2A0-6528984E2414}</Project>
+      <Name>lib1919</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1933.vcxproj">
+      <Project>{91A4A25A-4415-33E2-A6B4-229A72544AC0}</Project>
+      <Name>lib1933</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1934.vcxproj">
+      <Project>{F700E724-A58C-3461-B99E-B5064F1D3AA9}</Project>
+      <Name>lib1934</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1935.vcxproj">
+      <Project>{FD6FEF67-43D3-342F-A4B5-0076EBCA2570}</Project>
+      <Name>lib1935</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1936.vcxproj">
+      <Project>{0BB3A589-60DE-37A8-BF3F-B2742916BCD3}</Project>
+      <Name>lib1936</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1937.vcxproj">
+      <Project>{A49B7114-D637-3858-8253-DBE639992736}</Project>
+      <Name>lib1937</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1938.vcxproj">
+      <Project>{A2E57E1A-3061-3504-8FC9-9305328082D7}</Project>
+      <Name>lib1938</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1939.vcxproj">
+      <Project>{9F92B9A9-348E-363D-9667-1DDA36D44454}</Project>
+      <Name>lib1939</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1940.vcxproj">
+      <Project>{02A1C959-022C-35A1-85AB-DE75496BE088}</Project>
+      <Name>lib1940</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1945.vcxproj">
+      <Project>{319136A5-9899-3BA8-8F41-DBB3400ED8B1}</Project>
+      <Name>lib1945</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1946.vcxproj">
+      <Project>{2C33F845-00ED-3CD5-96B8-2902EA73A92C}</Project>
+      <Name>lib1946</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1947.vcxproj">
+      <Project>{D99BE7E3-0BB8-3F1F-B702-4578F67485A3}</Project>
+      <Name>lib1947</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1948.vcxproj">
+      <Project>{DCFA3CEA-4363-3AAB-9100-F2637861B71C}</Project>
+      <Name>lib1948</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1955.vcxproj">
+      <Project>{255B5214-C706-3EA3-BADB-706D2CBE2658}</Project>
+      <Name>lib1955</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1956.vcxproj">
+      <Project>{CC9635E0-15BC-394C-B37E-9A61A011EC16}</Project>
+      <Name>lib1956</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1957.vcxproj">
+      <Project>{82EF92C3-C376-33B3-AC09-7F084B2D3674}</Project>
+      <Name>lib1957</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1958.vcxproj">
+      <Project>{3E73D275-BF98-343C-9D79-392CE6CF0C80}</Project>
+      <Name>lib1958</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1959.vcxproj">
+      <Project>{DF410777-9E00-39E0-AE8A-EB0208032F31}</Project>
+      <Name>lib1959</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1960.vcxproj">
+      <Project>{AA018B69-45D4-3DF1-81C1-2EE69BAD3141}</Project>
+      <Name>lib1960</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1964.vcxproj">
+      <Project>{C262A580-A77B-336D-927C-D79C6F81779C}</Project>
+      <Name>lib1964</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1970.vcxproj">
+      <Project>{3D352260-0FC6-3FDF-94B5-CDF6BFE870D7}</Project>
+      <Name>lib1970</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1971.vcxproj">
+      <Project>{20FC7D24-A6BD-388D-A4E4-C531438FF4BB}</Project>
+      <Name>lib1971</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1972.vcxproj">
+      <Project>{82A8E91C-AF99-36AD-B16D-5227F7737DF0}</Project>
+      <Name>lib1972</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1973.vcxproj">
+      <Project>{6BF9CD92-3316-323E-AAAC-BDDCDB4ED7A7}</Project>
+      <Name>lib1973</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1974.vcxproj">
+      <Project>{0B73E9A9-00AD-36F4-AF95-B096C4AF9FA0}</Project>
+      <Name>lib1974</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib1975.vcxproj">
+      <Project>{DD381B73-D2E0-3897-8F72-839CDEB667F3}</Project>
+      <Name>lib1975</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2301.vcxproj">
+      <Project>{ED78A825-4641-3F89-AB70-8DD3E227021E}</Project>
+      <Name>lib2301</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2302.vcxproj">
+      <Project>{37F277C4-6254-32C0-9E10-4F8D0BD0A2E7}</Project>
+      <Name>lib2302</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2304.vcxproj">
+      <Project>{3A0EE1C7-4BC6-3C16-9506-BAF068B22E6E}</Project>
+      <Name>lib2304</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2305.vcxproj">
+      <Project>{3BBB8790-042A-3B51-8519-6864DFF76D10}</Project>
+      <Name>lib2305</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2306.vcxproj">
+      <Project>{74E58768-D955-36B9-A4DB-02B0855BDFE4}</Project>
+      <Name>lib2306</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2308.vcxproj">
+      <Project>{E10EDE8B-0F85-398B-ADC8-96DB50344CC6}</Project>
+      <Name>lib2308</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2402.vcxproj">
+      <Project>{1773DC60-65E2-3E78-9CA7-63C25021D787}</Project>
+      <Name>lib2402</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2404.vcxproj">
+      <Project>{7FF1125A-66CE-3BF6-BF10-19480CBB677A}</Project>
+      <Name>lib2404</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2405.vcxproj">
+      <Project>{897D182E-1739-3607-B649-14DD8CAED4E0}</Project>
+      <Name>lib2405</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib2502.vcxproj">
+      <Project>{4FCB5722-F244-379C-9E4E-2C28FAA43464}</Project>
+      <Name>lib2502</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib3010.vcxproj">
+      <Project>{29D8F32F-B4A7-3AF7-83BA-EE4B3AAC9115}</Project>
+      <Name>lib3010</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib3025.vcxproj">
+      <Project>{855EA1F6-0E64-3D8E-9145-239570AC4D87}</Project>
+      <Name>lib3025</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib3026.vcxproj">
+      <Project>{18FC401F-EA4C-3044-B3DF-231366F20FC1}</Project>
+      <Name>lib3026</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib3027.vcxproj">
+      <Project>{6481B8FF-8CA3-33B0-BEAC-8BA2E61E6260}</Project>
+      <Name>lib3027</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib3100.vcxproj">
+      <Project>{9007AAF6-85A7-3EE6-82A4-80A19277647F}</Project>
+      <Name>lib3100</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib3101.vcxproj">
+      <Project>{22770172-F244-346D-A9B4-64D865668EEE}</Project>
+      <Name>lib3101</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib3102.vcxproj">
+      <Project>{6B278CF7-8DC4-37BE-B959-5FAA8731DA1E}</Project>
+      <Name>lib3102</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib3103.vcxproj">
+      <Project>{F593A166-8B89-3E3D-B37E-B9D5609C9E5C}</Project>
+      <Name>lib3103</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib500.vcxproj">
+      <Project>{53D90580-A8A5-3410-B86D-D5B83286521C}</Project>
+      <Name>lib500</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib501.vcxproj">
+      <Project>{22704116-CBAB-3549-8FF8-C9B054B59B6C}</Project>
+      <Name>lib501</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib502.vcxproj">
+      <Project>{58C23996-88FF-3393-AE3A-25DBB7BF9C27}</Project>
+      <Name>lib502</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib503.vcxproj">
+      <Project>{07F5AA68-034E-397F-B472-616A5A012A4C}</Project>
+      <Name>lib503</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib504.vcxproj">
+      <Project>{3E23F469-8761-3A26-A6BA-A3A120E8880A}</Project>
+      <Name>lib504</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib505.vcxproj">
+      <Project>{54EA36EB-0388-378E-840D-0AECF7C6AF4C}</Project>
+      <Name>lib505</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib506.vcxproj">
+      <Project>{287A8BFA-4F60-3170-A1BF-E23CC5C7922F}</Project>
+      <Name>lib506</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib507.vcxproj">
+      <Project>{066E491E-B196-3444-B679-80D23396B52B}</Project>
+      <Name>lib507</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib508.vcxproj">
+      <Project>{06B9090F-79D1-374B-9314-B7EF839C6CE4}</Project>
+      <Name>lib508</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib509.vcxproj">
+      <Project>{59DA54B0-BEF7-3C9D-BDDD-B05A662D0E03}</Project>
+      <Name>lib509</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib510.vcxproj">
+      <Project>{2E9EF3CE-6F16-3714-8AC4-8DEEAF6CD6E7}</Project>
+      <Name>lib510</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib511.vcxproj">
+      <Project>{081AA661-2629-335C-AD44-BC8BE38F183C}</Project>
+      <Name>lib511</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib512.vcxproj">
+      <Project>{238E17DD-466F-3432-8D86-77924B7B76F5}</Project>
+      <Name>lib512</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib513.vcxproj">
+      <Project>{022C6107-34E0-3F05-A242-92DE481B0BA0}</Project>
+      <Name>lib513</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib514.vcxproj">
+      <Project>{F71D5F4D-CDF1-3C85-A13B-82082726D6B1}</Project>
+      <Name>lib514</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib515.vcxproj">
+      <Project>{03AB4307-4583-33E0-96A4-1F02271D6584}</Project>
+      <Name>lib515</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib516.vcxproj">
+      <Project>{F2887D4D-6A44-307B-8A0F-360146FEFE8A}</Project>
+      <Name>lib516</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib517.vcxproj">
+      <Project>{81DA996B-5E62-3B21-ADC4-2695CD0CF932}</Project>
+      <Name>lib517</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib518.vcxproj">
+      <Project>{0CAE16E4-F8FC-3390-9ED4-93EBBF2A3C0E}</Project>
+      <Name>lib518</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib519.vcxproj">
+      <Project>{1551F87B-0869-30E5-B1A3-423745AD7D5A}</Project>
+      <Name>lib519</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib520.vcxproj">
+      <Project>{AAF5B36A-0FC9-36CE-8FFF-5C0BB75C5AA4}</Project>
+      <Name>lib520</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib521.vcxproj">
+      <Project>{3AE6C6DC-ACA1-3F6D-AFFE-C0382BF7A8F1}</Project>
+      <Name>lib521</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib523.vcxproj">
+      <Project>{7D9F35BA-366D-324F-83B5-ADC06E7C69BE}</Project>
+      <Name>lib523</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib524.vcxproj">
+      <Project>{D1334018-0DD9-3260-A9BF-D1711591B779}</Project>
+      <Name>lib524</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib525.vcxproj">
+      <Project>{C3A19056-537A-3FF5-806B-A373B3E7BD15}</Project>
+      <Name>lib525</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib526.vcxproj">
+      <Project>{48D6F1B8-7A9E-3B30-9B89-3C8E3693F8D2}</Project>
+      <Name>lib526</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib527.vcxproj">
+      <Project>{6930D56B-E6EC-30F3-81E0-49BECF82758F}</Project>
+      <Name>lib527</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib529.vcxproj">
+      <Project>{FC6DECAB-2D3E-391B-A84B-FC3E3E0139FF}</Project>
+      <Name>lib529</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib530.vcxproj">
+      <Project>{8FF82B1D-64E6-3BA4-BCE9-0C730629A41E}</Project>
+      <Name>lib530</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib532.vcxproj">
+      <Project>{5AADB184-1EEC-3729-833A-2057964B92C8}</Project>
+      <Name>lib532</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib533.vcxproj">
+      <Project>{B8363757-ED1B-30FE-91CA-FB1F34129680}</Project>
+      <Name>lib533</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib536.vcxproj">
+      <Project>{1546378E-0D94-3863-B135-E6F38C084ED2}</Project>
+      <Name>lib536</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib537.vcxproj">
+      <Project>{523E13B9-8C6B-3C66-9FBF-6339BE86B1CD}</Project>
+      <Name>lib537</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib539.vcxproj">
+      <Project>{403B2C41-D930-303C-8318-0B8C3C91CC0F}</Project>
+      <Name>lib539</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib540.vcxproj">
+      <Project>{C12342A5-53F4-3BB4-AB60-B6551693F5B6}</Project>
+      <Name>lib540</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib541.vcxproj">
+      <Project>{D6BE5805-4273-349B-A788-9361C19FDE5C}</Project>
+      <Name>lib541</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib542.vcxproj">
+      <Project>{11234F6A-8CA3-3F6A-A1DA-6005032C7D83}</Project>
+      <Name>lib542</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib543.vcxproj">
+      <Project>{220290F0-1884-30FD-8AF2-6DA1DE393C4C}</Project>
+      <Name>lib543</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib544.vcxproj">
+      <Project>{297D29C0-0682-34F9-B3C2-87695B2D2602}</Project>
+      <Name>lib544</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib545.vcxproj">
+      <Project>{CE3F4DC1-3978-3B0C-9A16-149045D91966}</Project>
+      <Name>lib545</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib547.vcxproj">
+      <Project>{8B244E21-549A-3637-8965-53D6AD4A3EDD}</Project>
+      <Name>lib547</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib548.vcxproj">
+      <Project>{222EACFC-FC5C-37B9-98B8-C7F683329776}</Project>
+      <Name>lib548</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib549.vcxproj">
+      <Project>{0659CF9C-B61B-3398-8238-E0ECAAB465E9}</Project>
+      <Name>lib549</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib552.vcxproj">
+      <Project>{0A71E332-A7C1-3D74-91C0-42FD804D5056}</Project>
+      <Name>lib552</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib553.vcxproj">
+      <Project>{23680090-7A1F-35DD-B870-EB9A8BD4E9A6}</Project>
+      <Name>lib553</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib554.vcxproj">
+      <Project>{3CF12A6D-9889-3F47-B9C1-764C4BBDBD5B}</Project>
+      <Name>lib554</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib555.vcxproj">
+      <Project>{AB9D6975-A3C3-39C7-9C98-B582413E7A5D}</Project>
+      <Name>lib555</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib556.vcxproj">
+      <Project>{E51EE97F-6326-3591-8AD2-90D238BA58DE}</Project>
+      <Name>lib556</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib557.vcxproj">
+      <Project>{0175F61C-E582-3585-841A-69A66B6D9EB2}</Project>
+      <Name>lib557</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib558.vcxproj">
+      <Project>{0A45A9F3-181E-3A58-9014-57972FA2E23D}</Project>
+      <Name>lib558</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib559.vcxproj">
+      <Project>{D9DABD23-CD3B-317A-94AB-2C8E6BB56B10}</Project>
+      <Name>lib559</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib560.vcxproj">
+      <Project>{73016F81-6326-30E3-8E88-8D8216E7C29E}</Project>
+      <Name>lib560</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib562.vcxproj">
+      <Project>{078F5825-7A96-3B46-AC45-583B3CBD162D}</Project>
+      <Name>lib562</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib564.vcxproj">
+      <Project>{16C16C68-633E-33C3-B6E0-8997B44FA8DC}</Project>
+      <Name>lib564</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib565.vcxproj">
+      <Project>{D39D6D1B-A027-3165-8BA7-5D4B90B28A77}</Project>
+      <Name>lib565</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib566.vcxproj">
+      <Project>{5A9ED768-7E17-311A-A48E-C0574791590A}</Project>
+      <Name>lib566</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib567.vcxproj">
+      <Project>{FBC444DC-A2AD-3779-8C6B-47941CA32C9E}</Project>
+      <Name>lib567</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib568.vcxproj">
+      <Project>{756EE613-D03F-321F-A5D1-F7FC8E8C2499}</Project>
+      <Name>lib568</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib569.vcxproj">
+      <Project>{40E9E99B-00DE-358E-BF87-2876D008131E}</Project>
+      <Name>lib569</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib570.vcxproj">
+      <Project>{9AD39C1A-9544-3F03-83C1-F83994B9FA1C}</Project>
+      <Name>lib570</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib571.vcxproj">
+      <Project>{D6F30701-DFD3-3C5B-BF13-09501E1F43A4}</Project>
+      <Name>lib571</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib572.vcxproj">
+      <Project>{ACBCBA1A-EF38-3E18-9E63-57F58E2C357E}</Project>
+      <Name>lib572</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib573.vcxproj">
+      <Project>{3BA64B21-6A2F-350A-A73F-F0AA6CBC1F61}</Project>
+      <Name>lib573</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib574.vcxproj">
+      <Project>{419A1E2E-5A6F-3A23-8BB4-18BB358BA04E}</Project>
+      <Name>lib574</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib575.vcxproj">
+      <Project>{3567F327-50B4-3B52-979A-FAC670C25125}</Project>
+      <Name>lib575</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib576.vcxproj">
+      <Project>{4A00E366-6AD7-3404-8557-93D4B2773FB3}</Project>
+      <Name>lib576</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib578.vcxproj">
+      <Project>{E596851C-9DEC-3F1C-94AD-46E4C38F644E}</Project>
+      <Name>lib578</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib579.vcxproj">
+      <Project>{96F69CDE-0419-35B4-A737-2EB7761D2E7C}</Project>
+      <Name>lib579</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib582.vcxproj">
+      <Project>{0A58D6DF-DA31-3799-A071-0115B95CD595}</Project>
+      <Name>lib582</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib583.vcxproj">
+      <Project>{C07E8647-07BB-3726-B999-67C343394F21}</Project>
+      <Name>lib583</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib584.vcxproj">
+      <Project>{15EFE1A1-5DB7-3A51-8431-3D3F91C29818}</Project>
+      <Name>lib584</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib585.vcxproj">
+      <Project>{1ED6AB32-82CD-34DA-A482-8D6112BE8E50}</Project>
+      <Name>lib585</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib586.vcxproj">
+      <Project>{0C672793-DB0C-35EE-B45C-15BC106B9A27}</Project>
+      <Name>lib586</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib587.vcxproj">
+      <Project>{F3455E96-4DD6-3176-A2CF-90A052C7C10B}</Project>
+      <Name>lib587</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib589.vcxproj">
+      <Project>{1B3CFC67-107B-3ED7-8B6E-BCD5160E38EF}</Project>
+      <Name>lib589</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib590.vcxproj">
+      <Project>{34CE5ED1-D283-3BBD-82A4-0F56084B10A2}</Project>
+      <Name>lib590</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib591.vcxproj">
+      <Project>{6CE236A9-6F7F-378D-B33F-242940093AF6}</Project>
+      <Name>lib591</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib597.vcxproj">
+      <Project>{10E5954D-8130-3716-9D49-10B258FA11EC}</Project>
+      <Name>lib597</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib598.vcxproj">
+      <Project>{A1CB8F5A-6EAB-354E-A445-5F2FA2CFE85A}</Project>
+      <Name>lib598</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib599.vcxproj">
+      <Project>{9799C1B6-CB7B-384D-9CE6-6166E95ED47D}</Project>
+      <Name>lib599</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib643.vcxproj">
+      <Project>{4612EB6E-D4D6-3E07-8275-D333FB9744E1}</Project>
+      <Name>lib643</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib645.vcxproj">
+      <Project>{6C935429-B22B-34DC-99DE-482DE6663FA1}</Project>
+      <Name>lib645</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib650.vcxproj">
+      <Project>{426687B8-562A-39B8-854D-CE447BDD3E92}</Project>
+      <Name>lib650</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib651.vcxproj">
+      <Project>{1C37816C-EE03-352D-9164-A580DDA5FFF4}</Project>
+      <Name>lib651</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib652.vcxproj">
+      <Project>{FB3DAB57-3FC5-34B9-8C09-A42885C8D2D9}</Project>
+      <Name>lib652</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib653.vcxproj">
+      <Project>{D5858BAA-A187-37FC-80A6-54E749B572F5}</Project>
+      <Name>lib653</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib654.vcxproj">
+      <Project>{08D7A31A-4C57-34B5-9BF1-FEC6506DD088}</Project>
+      <Name>lib654</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib655.vcxproj">
+      <Project>{EEECCA27-35AA-31C1-B493-6DC713B19708}</Project>
+      <Name>lib655</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib658.vcxproj">
+      <Project>{1A0C46E8-255D-3789-AAAD-C00D88E44224}</Project>
+      <Name>lib658</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib659.vcxproj">
+      <Project>{45A094D4-2E28-3455-AF8B-6994218BC6FE}</Project>
+      <Name>lib659</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib661.vcxproj">
+      <Project>{26D0B998-A425-399F-A15E-F43078C7F5E2}</Project>
+      <Name>lib661</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib666.vcxproj">
+      <Project>{E752394A-E9F8-3051-BAE1-E53E57D2799B}</Project>
+      <Name>lib666</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib667.vcxproj">
+      <Project>{2DEDA5FD-CE82-397C-8363-92C31D9D80E0}</Project>
+      <Name>lib667</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib668.vcxproj">
+      <Project>{00036DD2-D50F-37D6-8546-9F3FDE35D940}</Project>
+      <Name>lib668</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib670.vcxproj">
+      <Project>{A71BCE01-F83E-3DA3-9AC1-9A2E96933088}</Project>
+      <Name>lib670</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib671.vcxproj">
+      <Project>{2B24D5D8-AF57-3D9E-8C93-6650896198B3}</Project>
+      <Name>lib671</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib672.vcxproj">
+      <Project>{9C73B0A4-3C2D-3675-A802-D9AA3C93230B}</Project>
+      <Name>lib672</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib673.vcxproj">
+      <Project>{44C34844-5525-32D7-B83B-EDE3443CBE09}</Project>
+      <Name>lib673</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib674.vcxproj">
+      <Project>{555243A8-8210-363F-B344-61604B9501CA}</Project>
+      <Name>lib674</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib676.vcxproj">
+      <Project>{761C5EDF-9B30-32A4-836E-E7E8021CCDD4}</Project>
+      <Name>lib676</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib677.vcxproj">
+      <Project>{B2E6E441-7866-35F9-977B-F688FB426248}</Project>
+      <Name>lib677</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\lib678.vcxproj">
+      <Project>{58D1DA55-152D-3CF2-A002-1BD35BDE8024}</Project>
+      <Name>lib678</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\libauthretry.vcxproj">
+      <Project>{CB81C0E7-06C8-333F-BE1A-64142A6DE3D0}</Project>
+      <Name>libauthretry</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\libntlmconnect.vcxproj">
+      <Project>{5DA6E10D-EC3C-3901-8B36-8948A306AA7C}</Project>
+      <Name>libntlmconnect</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\libtest\libprereq.vcxproj">
+      <Project>{4110FE16-04F0-3CD7-A3D4-979BDF4E01FF}</Project>
+      <Name>libprereq</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\mqttd.vcxproj">
+      <Project>{9C371888-18DC-3159-B293-CEFA0C511314}</Project>
+      <Name>mqttd</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\resolve.vcxproj">
+      <Project>{94EB52AA-0895-3DFD-A202-D3DCBA4EDC63}</Project>
+      <Name>resolve</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\rtspd.vcxproj">
+      <Project>{B8E6806A-0BD6-370E-A4AE-22A1F0784619}</Project>
+      <Name>rtspd</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\sockfilt.vcxproj">
+      <Project>{055B08AF-8DE9-3B42-8845-C02794A70651}</Project>
+      <Name>sockfilt</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\socksd.vcxproj">
+      <Project>{C27EE9E6-0251-34A1-921F-B5FD34431AD3}</Project>
+      <Name>socksd</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\sws.vcxproj">
+      <Project>{7F017F80-FD6E-3CE6-927F-346005E8C709}</Project>
+      <Name>sws</Name>
+    </ProjectReference>
+    <ProjectReference Include="C:\build_libcpr\curl\build\tests\server\tftpd.vcxproj">
+      <Project>{20A9C9BA-65CE-36C0-B309-6A8EF80D113E}</Project>
+      <Name>tftpd</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

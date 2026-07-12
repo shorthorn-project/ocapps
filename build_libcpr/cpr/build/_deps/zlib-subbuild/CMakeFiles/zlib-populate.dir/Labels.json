@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/zlib-populate"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/524c2d43acd2781868ba4ef42b1b0df3/zlib-populate.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/e27c7bfd69f86eca61d2e6a31f8477af/zlib-populate-complete.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/20ff40a0a41c0de906aa1e15b94b564c/zlib-populate-build.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/20ff40a0a41c0de906aa1e15b94b564c/zlib-populate-configure.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/20ff40a0a41c0de906aa1e15b94b564c/zlib-populate-download.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/20ff40a0a41c0de906aa1e15b94b564c/zlib-populate-install.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/20ff40a0a41c0de906aa1e15b94b564c/zlib-populate-mkdir.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/20ff40a0a41c0de906aa1e15b94b564c/zlib-populate-patch.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/20ff40a0a41c0de906aa1e15b94b564c/zlib-populate-test.rule"
+		},
+		{
+			"file" : "C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/20ff40a0a41c0de906aa1e15b94b564c/zlib-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"zlib-populate"
+		],
+		"name" : "zlib-populate"
+	}
+}

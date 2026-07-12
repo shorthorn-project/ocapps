@@ -1,0 +1,7 @@
+# CMake generation dependency list for this directory.
+C:/build_libcpr/curl/build/lib/Makefile.inc.cmake
+C:/build_libcpr/curl/build/lib/Makefile.soname.cmake
+C:/build_libcpr/curl/lib/CMakeLists.txt
+C:/build_libcpr/curl/lib/Makefile.inc
+C:/build_libcpr/curl/lib/Makefile.soname
+C:/build_libcpr/curl/lib/curl_config.h.cmake

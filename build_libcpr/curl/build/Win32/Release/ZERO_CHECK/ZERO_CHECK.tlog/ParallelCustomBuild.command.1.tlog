@@ -1,0 +1,10 @@
+^C:\BUILD_LIBCPR\CURL\BUILD\CMAKEFILES\4721D72CDF0B3B6285384BF473AEE7ED\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/build_libcpr/curl -BC:/build_libcpr/curl/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/build_libcpr/curl/build/CURL.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

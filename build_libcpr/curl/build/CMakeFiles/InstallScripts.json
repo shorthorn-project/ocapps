@@ -1,0 +1,18 @@
+{
+	"InstallScripts" : 
+	[
+		"C:/build_libcpr/curl/build/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/docs/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/docs/libcurl/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/docs/libcurl/opts/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/docs/cmdline-opts/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/lib/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/src/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/tests/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/tests/data/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/tests/libtest/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/tests/server/cmake_install.cmake",
+		"C:/build_libcpr/curl/build/tests/unit/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

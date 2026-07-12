@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\20ff40a0a41c0de906aa1e15b94b564c\zlib-populate-mkdir.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\20ff40a0a41c0de906aa1e15b94b564c\zlib-populate-download.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\20ff40a0a41c0de906aa1e15b94b564c\zlib-populate-update.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\20ff40a0a41c0de906aa1e15b94b564c\zlib-populate-patch.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\20ff40a0a41c0de906aa1e15b94b564c\zlib-populate-configure.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\20ff40a0a41c0de906aa1e15b94b564c\zlib-populate-build.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\20ff40a0a41c0de906aa1e15b94b564c\zlib-populate-install.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\20ff40a0a41c0de906aa1e15b94b564c\zlib-populate-test.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\e27c7bfd69f86eca61d2e6a31f8477af\zlib-populate-complete.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\524c2d43acd2781868ba4ef42b1b0df3\zlib-populate.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\build_libcpr\cpr\build\_deps\zlib-subbuild\CMakeFiles\zlib-populate" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{8D4A9975-6FCE-3B69-9B88-B85FB53FE59D}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>
