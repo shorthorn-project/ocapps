@@ -205,6 +205,8 @@ add_library(ocapps_core STATIC
     src/core/version.cpp
     src/core/parser.cpp
     src/core/db.cpp
+    src/core/net.cpp
+    src/core/utils.cpp
 )
 target_link_libraries(ocapps_core PUBLIC ocapps_platform)
 if(NOT MSVC)
