@@ -1,0 +1,33 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <vector>
+#include "ocapps/core/model.hpp"
+
+namespace ocapps::system {
+
+    struct SystemInfo {
+        model::CpuLevel cpu_level = model::CpuLevel::I586;
+        model::Arch os_arch = model::Arch::X86;
+        bool oca_installed = false;
+        std::string oca_version;
+
+        [[nodiscard]] bool is_x64() const { return os_arch == model::Arch::X64; }
+    };
+
+    struct CompatCheck {
+        bool compatible = true;
+        std::vector<std::string> reasons;
+    };
+
+    model::CpuLevel detect_cpu_level();
+    model::Arch detect_os_arch();
+    std::pair<bool, std::string> detect_oca_version();
+    SystemInfo probe_system();
+
+    std::optional<std::string> detect_runtime_installed(const model::Package& pkg);
+
+    CompatCheck check_compatibility(const model::Package& pkg, const SystemInfo& sys);
+
+} // namespace ocapps::system
