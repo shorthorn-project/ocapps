@@ -55,6 +55,9 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(miniz)
+if(WIN32 AND NOT MSVC)
+    target_compile_options(miniz PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/cmake/win32_crt_compat.h")
+endif()
 
 if(OCAPPS_ENABLE_ISA_SCAN)
     # Keep OFF at compile time so Zydis populates meta.isa_set; minimal mode is enabled at runtime.
@@ -105,6 +108,9 @@ target_compile_definitions(mbedcrypto PUBLIC
 if(WIN32)
     target_sources(mbedcrypto PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/entropy_win32.c")
     target_link_libraries(mbedcrypto PUBLIC advapi32)
+    if(NOT MSVC)
+        target_compile_options(mbedcrypto PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/cmake/win32_crt_compat.h")
+    endif()
 endif()
 
 set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
