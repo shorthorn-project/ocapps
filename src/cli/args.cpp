@@ -1,92 +1,98 @@
 #include "ocapps/cli/args.hpp"
+
 #include <iostream>
 #include <string_view>
 
 namespace ocapps::cli {
 
-    ParsedArgs parse(int argc, char* argv[])
-    {
+    ParsedArgs parse(int argc, char* argv[]) {
         ParsedArgs parsed;
 
-        for (int i = 1; i < argc; ++i)
-        {
-            std::string_view arg(argv[i]);
+        for (int i = 1; i < argc; ++i) {
+            const std::string_view arg(argv[i]);
 
-            if (arg == "-h" || arg == "--help")
-            {
+            if (arg == "-h" || arg == "--help") {
                 parsed.cmd = Command::HELP;
                 return parsed;
-            }
-            else if (arg == "-i" || arg == "--install")
-            {
+            } else if (arg == "source") {
+                parsed.cmd = Command::SOURCE;
+                if (i + 1 < argc) parsed.source_action = argv[++i];
+                if (parsed.source_action == "add") {
+                    if (i + 1 < argc) parsed.source_id = argv[++i];
+                    if (i + 1 < argc) parsed.source_target = argv[++i];
+                } else if (parsed.source_action == "rm" || parsed.source_action == "remove") {
+                    parsed.source_action = "rm";
+                    if (i + 1 < argc) parsed.source_id = argv[++i];
+                }
+            } else if (arg == "--update") {
+                parsed.cmd = Command::UPDATE;
+            } else if (arg == "--info") {
+                parsed.cmd = Command::INFO;
+                if (i + 1 < argc && argv[i + 1][0] != '-') {
+                    parsed.target_apps.push_back(argv[++i]);
+                }
+            } else if (arg == "-i" || arg == "--install") {
                 parsed.cmd = Command::INSTALL;
-                while (i + 1 < argc && argv[i + 1][0] != '-')
-                {
+                while (i + 1 < argc && argv[i + 1][0] != '-') {
                     parsed.target_apps.push_back(argv[++i]);
                 }
-            }
-            else if (arg == "-u" || arg == "--uninstall")
-            {
+            } else if (arg == "-u" || arg == "--uninstall") {
                 parsed.cmd = Command::UNINSTALL;
-                while (i + 1 < argc && argv[i + 1][0] != '-')
-                {
+                while (i + 1 < argc && argv[i + 1][0] != '-') {
                     parsed.target_apps.push_back(argv[++i]);
                 }
-            }
-            else if (arg == "-d" || arg == "--download")
-            {
+            } else if (arg == "-d" || arg == "--download") {
                 parsed.cmd = Command::DOWNLOAD;
-                while (i + 1 < argc && argv[i + 1][0] != '-')
-                {
+                while (i + 1 < argc && argv[i + 1][0] != '-') {
                     parsed.target_apps.push_back(argv[++i]);
                 }
-            }
-            else if (arg == "-s" || arg == "--search")
-            {
+            } else if (arg == "-s" || arg == "--search") {
                 parsed.cmd = Command::SEARCH;
-                while (i + 1 < argc && argv[i + 1][0] != '-')
-                {
+                while (i + 1 < argc && argv[i + 1][0] != '-') {
                     parsed.target_apps.push_back(argv[++i]);
                 }
-            }
-            else if (arg == "--norestart")
-            {
+            } else if (arg == "--norestart") {
                 parsed.norestart = true;
-            }
-            else if (arg == "-sd" || arg == "--skip-deps")
-            {
+            } else if (arg == "-sd" || arg == "--skip-deps") {
                 parsed.skip_deps = true;
-            }
-            else if (arg == "-sc" || arg == "--skip-checksum")
-            {
+            } else if (arg == "-sc" || arg == "--skip-checksum") {
                 parsed.skip_checksum = true;
-            }
-            else if (arg == "-s" || arg == "--silent")
-            {
+            } else if (arg == "-q" || arg == "--silent" || arg == "--quiet") {
                 parsed.silent = true;
+            } else if (arg == "-y" || arg == "--yes") {
+                parsed.yes = true;
+            } else if (arg == "--force") {
+                parsed.force = true;
+            } else if (arg == "--insecure") {
+                parsed.insecure = true;
             }
         }
 
         return parsed;
     }
 
-    void print_help()
-    {
-        std::cout << "ocapps\n\n"
+    void print_help() {
+        std::cout << "ocapps - One-Core-API / Win2000+ Package Manager\n\n"
                   << "Usage:\n"
-                  << "  ocapps.exe [options]\n"
-                  << "  ocapps.exe -i <app_id_1> <app_id_2>... [options]\n\n"
-                  << "Commands:\n"
-                  << "  -i, --install <apps>    Install specified packages\n"
-                  << "  -u, --uninstall <apps>  Uninstall specified packages\n"
-                  << "  -d, --download <apps>   Download packages without installing\n"
-                  << "  -h, --help              Show this help message\n\n"
+                  << "  ocapps                         Launch interactive TUI\n"
+                  << "  ocapps -i <pkg...> [options]   Install packages\n"
+                  << "  ocapps -u <pkg...>             Uninstall packages\n"
+                  << "  ocapps -d <pkg...> [options]   Download packages only\n"
+                  << "  ocapps -s <query...>           Search packages\n"
+                  << "  ocapps --info <pkg>            Show package details\n"
+                  << "  ocapps --update                Sync repository cache (delta)\n"
+                  << "  ocapps source add <id> <url>   Add or update a repository source\n"
+                  << "  ocapps source rm <id>          Remove a repository source\n"
+                  << "  ocapps source list             List configured sources\n\n"
                   << "Options:\n"
-                  << "  --norestart             Prevent reboot requests after installation\n"
-                  << "  -sd, --skip-deps        Do not install dependencies\n"
-                  << "  -sc, --skip-checksum    Do not verify SHA256 checksums\n"
-                  << "  -s, --silent            Force silent execution where possible\n"
-                  << std::endl;
+                  << "  -y, --yes                      Skip install confirmation prompt\n"
+                  << "  -q, --silent, --quiet          Run installers silently where supported\n"
+                  << "  --norestart                    Suppress reboot requests\n"
+                  << "  -sd, --skip-deps               Skip dependency resolution\n"
+                  << "  -sc, --skip-checksum           Skip SHA-256 verification\n"
+                  << "  --force                        Override compatibility checks / reinstall\n"
+                  << "  --insecure                     Disable TLS certificate verification\n"
+                  << "  -h, --help                     Show this help message\n";
     }
 
 } // namespace ocapps::cli

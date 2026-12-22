@@ -214,8 +214,18 @@ add_library(ocapps_core STATIC
     src/core/pe.cpp
     src/core/inspect.cpp
     src/core/installer.cpp
+    src/cli/args.cpp
+    src/cli/commands.cpp
 )
 target_link_libraries(ocapps_core PUBLIC ocapps_platform)
 if(NOT MSVC)
     target_compile_options(ocapps_core PRIVATE -Wall -Wextra)
+endif()
+
+add_executable(ocapps-repo
+    src/repo_cli/main.cpp
+)
+target_link_libraries(ocapps-repo PRIVATE ocapps_core)
+if(NOT MSVC)
+    target_compile_options(ocapps-repo PRIVATE -Wall -Wextra)
 endif()

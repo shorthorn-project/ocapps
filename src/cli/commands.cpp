@@ -1,268 +1,366 @@
 #include "ocapps/cli/commands.hpp"
-#include <cpr/cpr.h>
-#include <fstream>
+
+#include <cctype>
 #include <iostream>
 #include "ocapps/core/db.hpp"
 #include "ocapps/core/installer.hpp"
-#include "ocapps/core/pe.hpp"
+#include "ocapps/core/net.hpp"
+#include "ocapps/core/oca.hpp"
 #include "ocapps/core/repo.hpp"
 #include "ocapps/core/search.hpp"
-
-namespace fs = std::filesystem;
+#include "ocapps/core/system.hpp"
+#include "ocapps/core/version.hpp"
 
 namespace ocapps::cli {
 
     namespace {
 
-        class HelpCommand : public ICommand
-        {
-        public:
-            int execute(const ParsedArgs&, const model::AppConfig&) override
-            {
-                print_help();
+        repo::SyncOptions make_sync_opts(const ParsedArgs& args, const model::AppConfig& ctx, bool force_update) {
+            repo::SyncOptions opts;
+            opts.force_update = force_update;
+            opts.insecure = args.insecure;
+            opts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
+            return opts;
+        }
+
+        int cmd_update(const ParsedArgs& args, const model::AppConfig& ctx) {
+            const auto sources = repo::load_sources_config(ctx.config_path);
+            if (sources.empty()) {
+                std::cout << "No repository sources configured.\n";
                 return 0;
             }
-        };
+            repo::SyncStats stats;
+            const auto repos = repo::load_cache(ctx.cache_dir, sources, make_sync_opts(args, ctx, true), &stats);
+            std::cout << "Synced " << repos.size() << " repo(s): " << stats.categories_downloaded
+                      << " category file(s) updated, " << stats.categories_skipped << " unchanged.\n";
+            return 0;
+        }
 
-        class UninstallCommand : public ICommand
-        {
-        public:
-            int execute(const ParsedArgs& args, const model::AppConfig& ctx) override
-            {
-                db::StateDB state_db(ctx.db_path.string());
-
-                for (const auto& app_id : args.target_apps)
-                {
-                    if (!state_db.is_installed(app_id))
-                    {
-                        std::cout << "App " << app_id << " is not installed." << std::endl;
-                        continue;
-                    }
-
-                    std::cout << "Uninstalling: " << app_id << std::endl;
-                    state_db.unregister_install(app_id);
-                    std::cout << "Uninstalled successfully." << std::endl;
-                }
-                return 0;
-            }
-        };
-
-        class SearchCommand : public ICommand
-        {
-        public:
-            int execute(const ParsedArgs& args, const model::AppConfig& ctx) override
-            {
-                std::vector<repo::Source> sources = repo::load_sources_config(ctx.config_path);
-                std::vector<model::Repository> repos = repo::load_cache(ctx.cache_dir, sources, false);
-
-                std::string query;
-                for (size_t i = 0; i < args.target_apps.size(); ++i)
-                {
-                    if (i > 0)
-                        query += " ";
-
-                    query += args.target_apps[i];
-                }
-
-                auto index = search::build_idx(repos);
-                auto results = search::search(index, query);
-
-                if (results.empty())
-                {
-                    std::cout << "No matching packages found." << std::endl;
+        int cmd_source(const ParsedArgs& args, const model::AppConfig& ctx) {
+            if (args.source_action == "list" || args.source_action.empty()) {
+                const auto sources = repo::load_sources_config(ctx.config_path);
+                if (sources.empty()) {
+                    std::cout << "No sources configured in " << ctx.config_path.string() << "\n";
                     return 0;
                 }
-
-                std::cout << "Search results:" << std::endl;
-                for (const auto* app : results)
-                {
-                    std::cout << "  * " << app->id << " - " << app->name << " (v" << app->version << ")\n"
-                              << "    Description: " << app->description << "\n"
-                              << std::endl;
+                for (const auto& s : sources) {
+                    std::cout << "  " << s.id << " = " << s.path_or_url << "\n";
                 }
-
                 return 0;
             }
-        };
+            if (args.source_action == "add") {
+                if (args.source_id.empty() || args.source_target.empty()) {
+                    std::cerr << "Usage: ocapps source add <id> <url_or_path>\n";
+                    return 1;
+                }
+                repo::add_source(ctx.config_path, args.source_id, args.source_target);
+                std::cout << "Added source '" << args.source_id << "' -> " << args.source_target << "\n";
+                return 0;
+            }
+            if (args.source_action == "rm") {
+                if (args.source_id.empty()) {
+                    std::cerr << "Usage: ocapps source rm <id>\n";
+                    return 1;
+                }
+                if (!repo::remove_source(ctx.config_path, args.source_id)) {
+                    std::cerr << "Source not found: " << args.source_id << "\n";
+                    return 1;
+                }
+                std::cout << "Removed source '" << args.source_id << "'\n";
+                return 0;
+            }
+            std::cerr << "Unknown source action: " << args.source_action << " (expected add|rm|list)\n";
+            return 1;
+        }
 
-        class InstallCommand : public ICommand
-        {
-        public:
-            int execute(const ParsedArgs& args, const model::AppConfig& ctx) override
-            {
-                std::vector<repo::Source> sources = repo::load_sources_config(ctx.config_path);
-                std::vector<model::Repository> repos = repo::load_cache(ctx.cache_dir, sources, false);
-                db::StateDB state_db(ctx.db_path.string());
+        int cmd_search(const ParsedArgs& args, const model::AppConfig& ctx) {
+            const auto sources = repo::load_sources_config(ctx.config_path);
+            const auto repos = repo::load_cache(ctx.cache_dir, sources, make_sync_opts(args, ctx, false));
 
-                std::vector<model::Application> selected;
-                for (const auto& app_id : args.target_apps)
-                {
-                    const model::Application* found = nullptr;
-                    for (const auto& r : repos)
-                    {
-                        for (const auto& cat : r.categories)
-                        {
-                            for (const auto& app : cat.apps)
-                            {
-                                if (app.id == app_id)
-                                {
-                                    found = &app;
-                                    break;
-                                }
-                            }
-                            if (found)
-                                break;
-                        }
-                        if (found)
-                            break;
-                    }
+            std::string query;
+            for (size_t i = 0; i < args.target_apps.size(); ++i) {
+                if (i > 0) query.push_back(' ');
+                query += args.target_apps[i];
+            }
 
-                    if (found)
-                    {
-                        selected.push_back(*found);
-                    }
-                    else
-                    {
-                        std::cerr << "Error: package not found: " << app_id << std::endl;
+            const auto idx = search::build_idx(repos);
+            const auto results = search::search(idx, query);
+            if (results.empty()) {
+                std::cout << "No matching packages found.\n";
+                return 0;
+            }
+
+            for (const auto* pkg : results) {
+                std::cout << "  * " << pkg->id << " - " << pkg->name;
+                if (!pkg->version.empty()) std::cout << " (v" << pkg->version << ")";
+                std::cout << "\n";
+                if (!pkg->description.empty()) {
+                    std::cout << "    " << pkg->description << "\n";
+                }
+            }
+            return 0;
+        }
+
+        int cmd_info(const ParsedArgs& args, const model::AppConfig& ctx) {
+            if (args.target_apps.empty()) {
+                std::cerr << "Usage: ocapps --info <pkg_id>\n";
+                return 1;
+            }
+            const auto sources = repo::load_sources_config(ctx.config_path);
+            const auto repos = repo::load_cache(ctx.cache_dir, sources, make_sync_opts(args, ctx, false));
+            const model::Package* pkg = repo::find_package(repos, args.target_apps.front());
+            if (!pkg) {
+                std::cerr << "Package not found: " << args.target_apps.front() << "\n";
+                return 1;
+            }
+
+            db::StateDB state_db(ctx.db_path);
+            const auto sys = system::probe_system();
+            const auto compat = system::check_compatibility(*pkg, sys);
+
+            std::cout << "ID:          " << pkg->id << "\n"
+                      << "Name:        " << pkg->name << "\n"
+                      << "Version:     " << pkg->version << "\n"
+                      << "Repo:        " << pkg->repo_id << "\n"
+                      << "Type:        " << model::package_type_to_string(pkg->type) << "\n"
+                      << "URL:         " << pkg->url << "\n";
+            if (!pkg->description.empty()) std::cout << "Description: " << pkg->description << "\n";
+            if (!pkg->sha256.empty()) std::cout << "SHA-256:     " << pkg->sha256 << "\n";
+            if (!pkg->deps.empty()) {
+                std::cout << "Deps:        ";
+                for (size_t i = 0; i < pkg->deps.size(); ++i) {
+                    if (i > 0) std::cout << ", ";
+                    std::cout << version::format_dep_spec(pkg->deps[i]);
+                }
+                std::cout << "\n";
+            }
+            if (!pkg->optional_deps.empty()) {
+                std::cout << "Optional:    ";
+                for (size_t i = 0; i < pkg->optional_deps.size(); ++i) {
+                    if (i > 0) std::cout << ", ";
+                    std::cout << version::format_dep_spec(pkg->optional_deps[i]);
+                }
+                std::cout << "\n";
+            }
+            if (!pkg->requires_sys.min_oca.empty()) std::cout << "Min OCA:     " << pkg->requires_sys.min_oca << "\n";
+            if (pkg->requires_sys.min_cpu != model::CpuLevel::Auto) {
+                std::cout << "Min CPU:     " << model::cpu_to_string(pkg->requires_sys.min_cpu) << "\n";
+            }
+            if (pkg->requires_sys.arch != model::Arch::Any) {
+                std::cout << "Arch:        " << model::arch_to_string(pkg->requires_sys.arch) << "\n";
+            }
+            if (!pkg->oca.spoof.empty()) {
+                std::cout << "OCA Spoof:   " << oca::resolve_spoof_version(pkg->oca.spoof) << "\n";
+            }
+            if (pkg->oca.wined3d) std::cout << "WineD3D:     yes\n";
+            std::cout << "Installed:   " << (state_db.is_installed(pkg->id) ? state_db.get_version(pkg->id) : "no")
+                      << "\n";
+            if (!compat.compatible) {
+                std::cout << "Compat:      INCOMPATIBLE\n";
+                for (const auto& r : compat.reasons) {
+                    std::cout << "             - " << r << "\n";
+                }
+            }
+            return 0;
+        }
+
+        int cmd_download(const ParsedArgs& args, const model::AppConfig& ctx) {
+            if (args.target_apps.empty()) {
+                std::cerr << "Usage: ocapps -d <pkg_id...>\n";
+                return 1;
+            }
+            const auto sources = repo::load_sources_config(ctx.config_path);
+            const auto repos = repo::load_cache(ctx.cache_dir, sources, make_sync_opts(args, ctx, false));
+
+            for (const auto& app_id : args.target_apps) {
+                const model::Package* pkg = repo::find_package(repos, app_id);
+                if (!pkg) {
+                    std::cerr << "Error: package not found: " << app_id << "\n";
+                    return 1;
+                }
+                const std::filesystem::path dest = ctx.app_dir / (pkg->id + ".download");
+                net::DownloadOptions dl_opts;
+                dl_opts.insecure = args.insecure;
+                dl_opts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
+
+                std::cout << "Downloading " << pkg->name << " from " << pkg->url << "...\n";
+                const auto res = net::download_file(pkg->url, dest, dl_opts);
+                if (!res.ok) {
+                    std::cerr << "Download failed: " << res.error << "\n";
+                    return 1;
+                }
+                if (!args.skip_checksum && !pkg->sha256.empty()) {
+                    const std::string actual = net::sha256_file(dest);
+                    if (actual != pkg->sha256) {
+                        std::cerr << "SHA-256 mismatch for " << pkg->id << "\n";
                         return 1;
                     }
                 }
+                std::cout << "Saved to: " << dest.string() << "\n";
+            }
+            return 0;
+        }
 
-                std::vector<model::Application> queue;
-                if (args.skip_deps)
-                {
-                    queue = selected;
-                }
-                else
-                {
-                    queue = installer::get_install_queue(
-                        selected, repos, [&state_db](const std::string& id) { return state_db.is_installed(id); },
-                        [&state_db](const std::string& id) { return state_db.get_version(id); });
-                }
+        int cmd_install(const ParsedArgs& args, const model::AppConfig& ctx) {
+            if (args.target_apps.empty()) {
+                std::cerr << "Usage: ocapps -i <pkg_id...>\n";
+                return 1;
+            }
+            const auto sources = repo::load_sources_config(ctx.config_path);
+            const auto repos = repo::load_cache(ctx.cache_dir, sources, make_sync_opts(args, ctx, false));
+            db::StateDB state_db(ctx.db_path);
+            const auto sys = system::probe_system();
 
-                if (queue.empty())
-                {
-                    std::cout << "All targeted packages are already installed and up to date." << std::endl;
+            std::vector<model::Package> selected;
+            for (const auto& id : args.target_apps) {
+                const model::Package* pkg = repo::find_package(repos, id);
+                if (!pkg) {
+                    std::cerr << "Error: package not found: " << id << "\n";
+                    return 1;
+                }
+                selected.push_back(*pkg);
+            }
+
+            const auto plan = installer::build_install_plan(selected, repos, state_db, sys, args.skip_deps, args.force);
+
+            for (const auto& w : plan.warnings) {
+                std::cerr << "Warning: " << w << "\n";
+            }
+            if (!plan.errors.empty()) {
+                for (const auto& e : plan.errors) {
+                    std::cerr << "Error: " << e << "\n";
+                }
+                std::cerr << "Use --force to override compatibility checks.\n";
+                return 1;
+            }
+
+            if (plan.requested.empty() && plan.required_deps.empty()) {
+                std::cout << "All targeted packages are already installed and up to date.\n";
+                return 0;
+            }
+
+            std::cout << "Install plan:\n";
+            for (const auto& p : plan.requested) {
+                std::cout << "  [pkg]  " << p.id << " (" << p.version << ")\n";
+            }
+            for (const auto& p : plan.required_deps) {
+                std::cout << "  [dep]  " << p.id << " (" << p.version << ")\n";
+            }
+            for (const auto& p : plan.optional_deps) {
+                std::cout << "  [opt]  " << p.id << " (" << p.version << ")\n";
+            }
+            for (const auto& s : plan.skipped_detected) {
+                std::cout << "  [skip] " << s << "\n";
+            }
+
+            bool include_optional = false;
+            if (!args.yes) {
+                if (!plan.optional_deps.empty()) {
+                    std::cout << "Proceed? [y] Install / [o] Include optional / [N] Cancel: ";
+                } else {
+                    std::cout << "Proceed with installation? [y/N]: ";
+                }
+                std::string ans;
+                if (!std::getline(std::cin, ans) || ans.empty()) {
+                    std::cout << "Cancelled.\n";
                     return 0;
                 }
-
-                for (size_t i = 0; i < queue.size(); ++i)
-                {
-                    const auto& app = queue[i];
-                    std::cout << "[" << i + 1 << "/" << queue.size() << "] Processing: " << app.name << " (v"
-                              << app.version << ")" << std::endl;
-
-                    fs::path dest_path = ctx.app_dir / (app.id + ".zip");
-                    std::ofstream file(dest_path, std::ios::binary);
-
-                    std::cout << " -> Downloading: " << app.url << std::endl;
-                    cpr::Response dl_res = cpr::Download(file, cpr::Url{app.url}, cpr::VerifySsl{false});
-
-                    if (dl_res.status_code != 200)
-                    {
-                        std::cerr << " -> [Error] Download failed: " << dl_res.error.message << std::endl;
-                        return 1;
-                    }
-
-                    std::cout << " -> Download complete. Saved to: " << dest_path.string() << std::endl;
-
-                    pe::InstallerType inst_type = pe::detect(dest_path.string());
-                    std::string silent_flags = pe::get_silent_args(inst_type, app.options);
-
-                    std::cout << " -> Installing silently..." << std::endl;
-
-                    state_db.register_install(app.id, app.version, "HKEY_LOCAL_MACHINE\\Software\\" + app.id);
-                    std::cout << " -> Registered in StateDB." << std::endl;
+                const char ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ans[0])));
+                if (ch == 'o' && !plan.optional_deps.empty()) {
+                    include_optional = true;
+                } else if (ch != 'y') {
+                    std::cout << "Cancelled.\n";
+                    return 0;
                 }
-
-                return 0;
             }
-        };
 
-        class DownloadCommand : public ICommand
-        {
-        public:
-            int execute(const ParsedArgs& args, const model::AppConfig& ctx) override
-            {
-                std::vector<repo::Source> sources = repo::load_sources_config(ctx.config_path);
-                std::vector<model::Repository> repos = repo::load_cache(ctx.cache_dir, sources, false);
+            const auto queue = plan.ordered_queue(!args.skip_deps, include_optional);
+            installer::InstallOptions iopts;
+            iopts.skip_checksum = args.skip_checksum;
+            iopts.silent = args.silent || true;
+            iopts.norestart = args.norestart;
+            iopts.force = args.force;
+            iopts.insecure = args.insecure;
+            iopts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
+            iopts.download_dir = ctx.cache_dir / "downloads";
+            iopts.on_cpu_warning = [&](std::string_view warn) -> bool {
+                std::cerr << "Warning: " << warn << "\n";
+                if (args.yes || args.force) return true;
+                std::cout << "Continue anyway? [y/N]: ";
+                std::string line;
+                return std::getline(std::cin, line) && !line.empty() &&
+                    std::tolower(static_cast<unsigned char>(line[0])) == 'y';
+            };
 
-                for (const auto& app_id : args.target_apps)
-                {
-                    const model::Application* found = nullptr;
-                    for (const auto& r : repos)
-                    {
-                        for (const auto& cat : r.categories)
-                        {
-                            for (const auto& app : cat.apps)
-                            {
-                                if (app.id == app_id)
-                                {
-                                    found = &app;
-                                    break;
-                                }
-                            }
-                            if (found)
-                                break;
-                        }
-                        if (found)
-                            break;
-                    }
-
-                    if (!found)
-                    {
-                        std::cerr << "Error: package not found: " << app_id << std::endl;
-                        return 1;
-                    }
-
-                    std::cout << "Downloading app: " << found->name << std::endl;
-                    fs::path dest_path = ctx.app_dir / (found->id + ".zip");
-                    std::ofstream file(dest_path, std::ios::binary);
-
-                    cpr::Response dl_res = cpr::Download(file, cpr::Url{found->url}, cpr::VerifySsl{false});
-                    if (dl_res.status_code == 200)
-                    {
-                        std::cout << "Saved to: " << dest_path.string() << std::endl;
-                    }
-                    else
-                    {
-                        std::cerr << "Download failed: " << dl_res.error.message << std::endl;
-                        return 1;
-                    }
+            bool reboot_needed = false;
+            for (size_t i = 0; i < queue.size(); ++i) {
+                const auto& pkg = queue[i];
+                std::cout << "[" << (i + 1) << "/" << queue.size() << "] Installing " << pkg.name << " (" << pkg.version
+                          << ")...\n";
+                const auto res = installer::install_package(pkg, state_db, sys, iopts);
+                for (const auto& w : res.warnings) {
+                    std::cerr << "  Warning: " << w << "\n";
                 }
-                return 0;
+                if (!res.ok) {
+                    std::cerr << "  Error: " << res.error << "\n";
+                    return 1;
+                }
+                reboot_needed = reboot_needed || res.reboot_required;
+                std::cout << "  Done.\n";
             }
-        };
+
+            if (reboot_needed) {
+                std::cout << "A system restart is recommended to finish installation.\n";
+            }
+            return 0;
+        }
+
+        int cmd_uninstall(const ParsedArgs& args, const model::AppConfig& ctx) {
+            if (args.target_apps.empty()) {
+                std::cerr << "Usage: ocapps -u <pkg_id...>\n";
+                return 1;
+            }
+            db::StateDB state_db(ctx.db_path);
+            for (const auto& id : args.target_apps) {
+                std::cout << "Uninstalling " << id << "...\n";
+                const auto res = installer::uninstall_package(id, state_db);
+                for (const auto& w : res.warnings) {
+                    std::cerr << "  Warning: " << w << "\n";
+                }
+                if (!res.ok) {
+                    std::cerr << "  Error: " << res.error << "\n";
+                    return 1;
+                }
+                std::cout << "  Uninstalled.\n";
+            }
+            return 0;
+        }
 
     } // namespace
 
-    std::unique_ptr<ICommand> make_command(Command cmd)
-    {
-        switch (cmd)
-        {
+    int execute(const ParsedArgs& args, const model::AppConfig& ctx) {
+        switch (args.cmd) {
         case Command::HELP:
-            return std::make_unique<HelpCommand>();
-        case Command::INSTALL:
-            return std::make_unique<InstallCommand>();
-        case Command::UNINSTALL:
-            return std::make_unique<UninstallCommand>();
-        case Command::DOWNLOAD:
-            return std::make_unique<DownloadCommand>();
+            print_help();
+            return 0;
+        case Command::UPDATE:
+            return cmd_update(args, ctx);
+        case Command::SOURCE:
+            return cmd_source(args, ctx);
         case Command::SEARCH:
-            return std::make_unique<SearchCommand>();
+            return cmd_search(args, ctx);
+        case Command::INFO:
+            return cmd_info(args, ctx);
+        case Command::DOWNLOAD:
+            return cmd_download(args, ctx);
+        case Command::INSTALL:
+            return cmd_install(args, ctx);
+        case Command::UNINSTALL:
+            return cmd_uninstall(args, ctx);
+        case Command::NONE:
         default:
-            return nullptr;
+            return 1;
         }
-    }
-
-    int execute(const ParsedArgs& args, const model::AppConfig& ctx)
-    {
-        auto command = make_command(args.cmd);
-        if (command)
-        {
-            return command->execute(args, ctx);
-        }
-        return 1;
     }
 
 } // namespace ocapps::cli
