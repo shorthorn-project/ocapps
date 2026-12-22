@@ -210,6 +210,24 @@ int main(int argc, char* argv[]) {
         const bool include_optional = (choice == 'O' || choice == 'o');
         const auto queue = plan.ordered_queue(include_deps, include_optional);
 
+        std::cout << "Selected packages:\n";
+        for (const auto& p : plan.requested) {
+            std::cout << "  + " << p.name << " (" << p.version << ")\n";
+        }
+        if (include_deps && !plan.required_deps.empty()) {
+            std::cout << "Required dependencies:\n";
+            for (const auto& p : plan.required_deps) {
+                std::cout << "  + " << p.name << " (" << p.version << ")\n";
+            }
+        }
+        if (include_optional && !plan.optional_deps.empty()) {
+            std::cout << "Optional dependencies:\n";
+            for (const auto& p : plan.optional_deps) {
+                std::cout << "  + " << p.name << " (" << p.version << ")\n";
+            }
+        }
+        std::cout << "\n";
+
         ocapps::installer::InstallOptions iopts;
         iopts.skip_checksum = args.skip_checksum;
         iopts.silent = true;
