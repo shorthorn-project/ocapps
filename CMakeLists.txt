@@ -200,3 +200,11 @@ endif()
 if(WIN32)
     target_link_libraries(ocapps_platform PUBLIC ws2_32 advapi32 crypt32)
 endif()
+
+add_library(ocapps_core STATIC
+    src/core/version.cpp
+)
+target_link_libraries(ocapps_core PUBLIC ocapps_platform)
+if(NOT MSVC)
+    target_compile_options(ocapps_core PRIVATE -Wall -Wextra)
+endif()
