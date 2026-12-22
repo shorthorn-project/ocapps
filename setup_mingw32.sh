@@ -173,4 +173,4 @@ chmod +x mingw/bin/i686-w64-mingw32-ranlib-wrapper
 echo ""
 echo "Done!"
 echo "Now you can configure your project using"
-echo "  cmake -DCMAKE_TOOLCHAIN_FILE=cmake/windows-win9x-mingw-toolchain.cmake -DCMAKE_BUILD_TYPE=Release .."
+echo "  cmake -S . -B build-win32 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/win9x-mingw.cmake -DCMAKE_BUILD_TYPE=Release"

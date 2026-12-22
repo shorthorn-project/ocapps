@@ -72,3 +72,4 @@ cache/
 mingw/
 external/
 build_libcpr/
+.deps-cache/
