@@ -346,6 +346,7 @@ namespace ocapps::inspect {
             if (!ZYAN_SUCCESS(ZydisDecoderInit(&decoder, mode, stack))) {
                 return;
             }
+            ZydisDecoderEnableMode(&decoder, ZYDIS_DECODER_MODE_MINIMAL, ZYAN_TRUE);
 
             ScanCounters counters;
             if (pe.arch == model::Arch::X64) {

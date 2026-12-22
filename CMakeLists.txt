@@ -9,7 +9,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(OCAPPS_BUILD_TESTS "Build host unit test suite" OFF)
 option(OCAPPS_ENABLE_ISA_SCAN "Enable Zydis PE CPU ISA scanner" ON)
 set(OCAPPS_LOCAL_TUI_DIR "" CACHE PATH "Optional local path to xp-apps-tui checkout")
 
@@ -58,7 +57,9 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(miniz)
 
 if(OCAPPS_ENABLE_ISA_SCAN)
-    set(ZYDIS_MINIMAL_MODE ON CACHE BOOL "" FORCE)
+    # Keep OFF at compile time so Zydis populates meta.isa_set; minimal mode is enabled at runtime.
+    set(ZYDIS_MINIMAL_MODE OFF CACHE BOOL "" FORCE)
+    set(ZYAN_NO_LIBC ON CACHE BOOL "" FORCE)
     set(ZYDIS_FEATURE_DECODER ON CACHE BOOL "" FORCE)
     set(ZYDIS_FEATURE_FORMATTER OFF CACHE BOOL "" FORCE)
     set(ZYDIS_FEATURE_ENCODER OFF CACHE BOOL "" FORCE)
@@ -97,8 +98,9 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(mbedtls)
 
+target_include_directories(mbedcrypto PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 target_compile_definitions(mbedcrypto PUBLIC
-    MBEDTLS_USER_CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/cmake/mbedtls_user_config.h"
+    MBEDTLS_USER_CONFIG_FILE="mbedtls_user_config.h"
 )
 if(WIN32)
     target_sources(mbedcrypto PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/entropy_win32.c")
@@ -112,6 +114,7 @@ set(BUILD_MISC_DOCS OFF CACHE BOOL "" FORCE)
 set(ENABLE_CURL_MANUAL OFF CACHE BOOL "" FORCE)
 set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
 set(CURL_ENABLE_EXPORT_TARGET OFF CACHE BOOL "" FORCE)
+set(PICKY_COMPILER OFF CACHE BOOL "" FORCE)
 set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
 set(CURL_USE_MBEDTLS ON CACHE BOOL "" FORCE)
 set(CURL_USE_OPENSSL OFF CACHE BOOL "" FORCE)
@@ -151,7 +154,23 @@ FetchContent_Declare(
     GIT_TAG curl-8_11_1
     GIT_SHALLOW TRUE
 )
-FetchContent_MakeAvailable(curl)
+# curl 8.11 requires _WIN32_WINNT>=0x0501 at configure time; strip getaddrinfo after so Win2k uses gethostbyname.
+if(WIN32)
+    set(_OCAPPS_SAVED_C_FLAGS "${CMAKE_C_FLAGS}")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -U_WIN32_WINNT -D_WIN32_WINNT=0x0501")
+    FetchContent_MakeAvailable(curl)
+    set(CMAKE_C_FLAGS "${_OCAPPS_SAVED_C_FLAGS}")
+    set(_CURL_CFG "${curl_BINARY_DIR}/lib/curl_config.h")
+    if(EXISTS "${_CURL_CFG}")
+        file(READ "${_CURL_CFG}" _CURL_CFG_TEXT)
+        string(REPLACE "#define HAVE_GETADDRINFO 1" "/* #undef HAVE_GETADDRINFO */" _CURL_CFG_TEXT "${_CURL_CFG_TEXT}")
+        string(REPLACE "#define HAVE_FREEADDRINFO 1" "/* #undef HAVE_FREEADDRINFO */" _CURL_CFG_TEXT "${_CURL_CFG_TEXT}")
+        string(REPLACE "#define HAVE_GETADDRINFO_THREADSAFE 1" "/* #undef HAVE_GETADDRINFO_THREADSAFE */" _CURL_CFG_TEXT "${_CURL_CFG_TEXT}")
+        file(WRITE "${_CURL_CFG}" "${_CURL_CFG_TEXT}")
+    endif()
+else()
+    FetchContent_MakeAvailable(curl)
+endif()
 
 if(TARGET libcurl_static)
     set(OCAPPS_CURL_TARGET libcurl_static)
@@ -221,6 +240,25 @@ target_link_libraries(ocapps_core PUBLIC ocapps_platform)
 if(NOT MSVC)
     target_compile_options(ocapps_core PRIVATE -Wall -Wextra)
 endif()
+
+add_executable(ocapps
+    src/main.cpp
+    src/tui/views.cpp
+    src/tui/watchdog.cpp
+)
+target_link_libraries(ocapps PRIVATE
+    ocapps_core
+    rebuildTUI::rebuildTUI
+)
+if(NOT MSVC)
+    target_compile_options(ocapps PRIVATE -Wall -Wextra)
+endif()
+
+add_custom_command(TARGET ocapps POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/config"
+        "$<TARGET_FILE_DIR:ocapps>/config"
+)
 
 add_executable(ocapps-repo
     src/repo_cli/main.cpp

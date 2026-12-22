@@ -1,14 +1,10 @@
-#include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
-#include <cpr/cpr.h>
 #include <rebuildtui.hpp>
 
 #include "ocapps/cli/args.hpp"
@@ -16,248 +12,243 @@
 #include "ocapps/core/db.hpp"
 #include "ocapps/core/installer.hpp"
 #include "ocapps/core/model.hpp"
-#include "ocapps/core/parser.hpp"
-#include "ocapps/core/pe.hpp"
 #include "ocapps/core/repo.hpp"
 #include "ocapps/core/search.hpp"
+#include "ocapps/core/system.hpp"
 #include "ocapps/core/utils.hpp"
 #include "ocapps/tui/views.hpp"
 #include "ocapps/tui/watchdog.hpp"
 
 namespace fs = std::filesystem;
 
-int main(int argc, char* argv[])
-{
-    try
-    {
-        ocapps::model::AppConfig ctx = ocapps::utils::initialize_config();
-        fs::current_path(ctx.app_dir);
+namespace {
 
-        ocapps::utils::init_ssl_cert_path(ctx.app_dir);
+    std::vector<ocapps::model::Repository> filter_repos(const std::vector<ocapps::model::Repository>& repos,
+                                                        std::string_view query) {
+        if (query.empty()) {
+            return repos;
+        }
+        const auto idx = ocapps::search::build_idx(repos);
+        const auto matched = ocapps::search::search(idx, query);
 
-        ocapps::cli::ParsedArgs args = ocapps::cli::parse(argc, argv);
-        if (args.cmd != ocapps::cli::Command::NONE)
-        {
+        std::unordered_set<std::string> matched_ids;
+        matched_ids.reserve(matched.size());
+        for (const auto* pkg : matched) {
+            matched_ids.insert(pkg->id);
+        }
+
+        std::vector<ocapps::model::Repository> filtered;
+        for (const auto& r : repos) {
+            ocapps::model::Repository fr = r;
+            fr.categories.clear();
+            for (const auto& cat : r.categories) {
+                ocapps::model::Category fc = cat;
+                fc.packages.clear();
+                for (const auto& pkg : cat.packages) {
+                    if (matched_ids.count(pkg.id)) {
+                        fc.packages.push_back(pkg);
+                    }
+                }
+                if (!fc.packages.empty()) {
+                    fr.categories.push_back(std::move(fc));
+                }
+            }
+            if (!fr.categories.empty()) {
+                filtered.push_back(std::move(fr));
+            }
+        }
+        return filtered;
+    }
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    try {
+        const ocapps::model::AppConfig ctx = ocapps::utils::initialize_config();
+        std::error_code ec;
+        fs::current_path(ctx.app_dir, ec);
+
+        const ocapps::cli::ParsedArgs args = ocapps::cli::parse(argc, argv);
+        if (args.cmd != ocapps::cli::Command::NONE) {
             return ocapps::cli::execute(args, ctx);
         }
 
-        std::vector<ocapps::repo::Source> sources = ocapps::repo::load_sources_config(ctx.config_path);
-        std::vector<ocapps::model::Repository> active_repos = ocapps::repo::load_cache(ctx.cache_dir, sources, false);
+        ocapps::repo::SyncOptions sync_opts;
+        sync_opts.force_update = false;
+        sync_opts.insecure = args.insecure;
+        sync_opts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
 
-        ocapps::db::StateDB state_db(ctx.db_path.string());
-        std::vector<tui::Section> sections = ocapps::tui::to_tui_sections(active_repos);
+        auto sources = ocapps::repo::load_sources_config(ctx.config_path);
+        auto active_repos = ocapps::repo::load_cache(ctx.cache_dir, sources, sync_opts);
+
+        ocapps::db::StateDB state_db(ctx.db_path);
+        const ocapps::system::SystemInfo sys = ocapps::system::probe_system();
+        auto sections = ocapps::tui::to_tui_sections(active_repos, state_db, sys);
 
         ocapps::tui::Watchdog watchdog(ctx.config_path);
-        std::unique_ptr<tui::NavigationTUI> tui_interface;
+        std::unique_ptr<::tui::NavigationTUI> tui_interface;
+        std::string active_query;
 
         tui_interface =
-            tui::NavigationBuilder()
+            ::tui::NavigationBuilder()
                 .theme_minimal()
                 .text_titles("ocapps package manager", "")
+                .text_help("Enter: open | /: search | i/F10: install | q/Esc: quit",
+                           "Space/Enter: toggle | /: search | i/F10: install | b/Esc: back")
                 .theme_unicode(false)
                 .layout_centering(true, true)
                 .add_sections(sections)
                 .keys_custom_shortcut('/', "Search")
-                .on_custom_command(
-                    [&](const char key, tui::NavigationTUI::NavigationState) -> bool
-                    {
-                        if (key == '/')
-                        {
-                            auto [t_height, t_width] = tui::TerminalUtils::get_terminal_size();
-                            tui::TerminalUtils::move_cursor(t_height - 1, 1);
-                            std::cout
-                                << "                                                                                ";
-                            tui::TerminalUtils::move_cursor(t_height - 1, 1);
-                            std::cout << "Search: ";
-
-#ifdef _WIN32
-                            HANDLE hInput = GetStdHandle(STD_INPUT_HANDLE);
-                            DWORD prev_mode = 0;
-                            GetConsoleMode(hInput, &prev_mode);
-                            SetConsoleMode(hInput, prev_mode | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT);
-#else
-                            tui::TerminalUtils::set_echo(true);
-                            tui::TerminalUtils::set_canonical_mode(true);
-#endif
-
-                            std::string query;
-                            std::getline(std::cin, query);
-
-#ifdef _WIN32
-                            SetConsoleMode(hInput, prev_mode);
-#else
-                            tui::TerminalUtils::set_echo(false);
-                            tui::TerminalUtils::set_canonical_mode(false);
-#endif
-
-                            std::vector<ocapps::model::Repository> filtered_repos;
-                            if (query.empty())
-                            {
-                                filtered_repos = active_repos;
-                            }
-                            else
-                            {
-                                auto search_index = ocapps::search::build_idx(active_repos);
-                                auto matched_apps = ocapps::search::search(search_index, query);
-
-                                std::unordered_set<std::string> matched_ids;
-                                for (const auto* matched_app : matched_apps)
-                                {
-                                    matched_ids.insert(matched_app->id);
-                                }
-
-                                for (const auto& r : active_repos)
-                                {
-                                    ocapps::model::Repository filtered_repo = r;
-                                    filtered_repo.categories.clear();
-
-                                    for (const auto& cat : r.categories)
-                                    {
-                                        ocapps::model::Category filtered_cat = cat;
-                                        filtered_cat.apps.clear();
-
-                                        for (const auto& app : cat.apps)
-                                        {
-                                            if (matched_ids.count(app.id))
-                                            {
-                                                filtered_cat.apps.push_back(app);
-                                            }
-                                        }
-
-                                        if (!filtered_cat.apps.empty())
-                                        {
-                                            filtered_repo.categories.push_back(std::move(filtered_cat));
-                                        }
-                                    }
-
-                                    if (!filtered_repo.categories.empty())
-                                    {
-                                        filtered_repos.push_back(std::move(filtered_repo));
-                                    }
-                                }
-                            }
-
-                            auto new_sections = ocapps::tui::to_tui_sections(filtered_repos);
-                            tui_interface->clear_all_selections();
-                            tui_interface->clear_sections();
-                            tui_interface->add_sections(std::move(new_sections));
-                            tui_interface->refresh_items();
-
+                .on_custom_command([&](const char key, ::tui::NavigationTUI::NavigationState) -> bool {
+                    if (key == '/') {
+                        auto query = tui_interface->prompt_input("Search packages (empty resets):", active_query);
+                        if (!query.has_value()) {
                             return true;
                         }
-                        return false;
-                    })
-                .on_update(
-                    [&]()
-                    {
-                        if (watchdog.tick())
-                        {
-                            auto new_sources = ocapps::repo::load_sources_config(ctx.config_path);
-                            auto new_repos = ocapps::repo::load_cache(ctx.cache_dir, new_sources, true);
-                            auto new_sections = ocapps::tui::to_tui_sections(new_repos);
-
-                            tui_interface->clear_all_selections();
-                            tui_interface->clear_sections();
-                            tui_interface->add_sections(std::move(new_sections));
-                            tui_interface->refresh_items();
-                        }
-                    })
+                        active_query = *query;
+                        const auto filtered = filter_repos(active_repos, active_query);
+                        auto new_sections = ocapps::tui::to_tui_sections(filtered, state_db, sys);
+                        tui_interface->clear_all_selections();
+                        tui_interface->clear_sections();
+                        tui_interface->add_sections(std::move(new_sections));
+                        tui_interface->refresh_items();
+                        return true;
+                    }
+                    return false;
+                })
+                .on_update([&]() {
+                    if (watchdog.tick()) {
+                        sources = ocapps::repo::load_sources_config(ctx.config_path);
+                        ocapps::repo::SyncOptions upd_opts = sync_opts;
+                        upd_opts.force_update = true;
+                        active_repos = ocapps::repo::load_cache(ctx.cache_dir, sources, upd_opts);
+                        const auto filtered = filter_repos(active_repos, active_query);
+                        auto new_sections = ocapps::tui::to_tui_sections(filtered, state_db, sys);
+                        tui_interface->clear_all_selections();
+                        tui_interface->clear_sections();
+                        tui_interface->add_sections(std::move(new_sections));
+                        tui_interface->refresh_items();
+                    }
+                })
                 .build();
 
-        tui_interface->run();
-
-        auto updated_sources = ocapps::repo::load_sources_config(ctx.config_path);
-        auto updated_repos = ocapps::repo::load_cache(ctx.cache_dir, updated_sources, false);
-
-        std::unordered_map<std::string, std::unordered_map<std::string, ocapps::model::Application>> app_lookup;
-        for (const auto& sec : sections)
-        {
-            for (const auto& item : sec.items)
-            {
-                if (item.has_user_data())
-                {
-                    app_lookup[sec.name][item.name] = item.get_user_data<ocapps::model::Application>();
-                }
-            }
-        }
-
-        std::vector<ocapps::model::Application> selected_apps;
-        auto selections = tui_interface->get_all_selections();
-
-        for (const auto& [sec_name, item_names] : selections)
-        {
-            auto sec_it = app_lookup.find(sec_name);
-            if (sec_it != app_lookup.end())
-            {
-                for (const auto& name : item_names)
-                {
-                    auto app_it = sec_it->second.find(name);
-                    if (app_it != sec_it->second.end())
-                    {
-                        selected_apps.push_back(app_it->second);
-                    }
-                }
-            }
-        }
-
-        if (selected_apps.empty())
-        {
-            std::cout << "No packages were selected for installation.\n";
+        const ::tui::RunResult result = tui_interface->run();
+        if (result == ::tui::RunResult::Cancelled) {
             return 0;
         }
 
-        std::vector<ocapps::model::Application> install_queue = ocapps::installer::get_install_queue(
-            selected_apps, updated_repos, [&state_db](const std::string& id) { return state_db.is_installed(id); },
-            [&state_db](const std::string& id) { return state_db.get_version(id); });
-
-        std::cout << "\nAlter\n" << std::endl;
-
-        for (size_t i = 0; i < install_queue.size(); ++i)
-        {
-            const auto& app = install_queue[i];
-            std::cout << "[" << i + 1 << "/" << install_queue.size() << "] Processing: " << app.name << " (v"
-                      << app.version << ")" << std::endl;
-            std::cout << " -> Source: " << app.url << std::endl;
-
-            fs::path dest_path = ctx.app_dir / (app.id + ".zip");
-            std::ofstream file(dest_path, std::ios::binary);
-
-            cpr::Response dl_res = cpr::Download(file, cpr::Url{app.url}, cpr::VerifySsl{false});
-
-            if (dl_res.status_code == 200)
-            {
-                std::cout << " -> Download Success! Saved to '" << dest_path.string() << "'" << std::endl;
-
-                if (!app.checksum.empty())
-                {
-                    std::cout << " -> Verifying SHA256 checksum..." << std::endl;
-                    std::string calculated = ocapps::utils::calculate_sha256(dest_path);
-                    if (calculated != app.checksum)
-                    {
-                        std::cerr << " -> [Error] Checksum verification failed!" << std::endl;
-                        continue;
-                    }
-                    std::cout << " -> Checksum verified successfully." << std::endl;
-                }
-
-                ocapps::pe::InstallerType inst_type = ocapps::pe::detect(dest_path.string());
-                std::string silent_flags = ocapps::pe::get_silent_args(inst_type, app.options);
-                std::cout << " -> Detected Installer Type: " << static_cast<int>(inst_type) << std::endl;
-                std::cout << " -> Applied Silent Arguments: " << silent_flags << std::endl;
-            }
-            else
-            {
-                std::cout << " -> [Error]: " << dl_res.error.message << std::endl;
+        const auto selected_keys = tui_interface->get_selected_keys();
+        std::vector<ocapps::model::Package> selected_pkgs;
+        for (const auto& key : selected_keys) {
+            if (const auto* pkg = ocapps::repo::find_package(active_repos, key)) {
+                selected_pkgs.push_back(*pkg);
             }
         }
 
-        std::cout << "\nFinished. Press Enter to exit..." << std::endl;
+        if (selected_pkgs.empty()) {
+            std::cout << "No packages selected.\n";
+            return 0;
+        }
+
+        const auto plan =
+            ocapps::installer::build_install_plan(selected_pkgs, active_repos, state_db, sys, args.skip_deps, args.force);
+
+        if (!plan.errors.empty()) {
+            std::cerr << "Cannot proceed due to compatibility/dependency errors:\n";
+            for (const auto& e : plan.errors) {
+                std::cerr << "  - " << e << "\n";
+            }
+            return 1;
+        }
+
+        if (plan.requested.empty() && plan.required_deps.empty()) {
+            std::cout << "All selected packages are already installed and up to date.\n";
+            return 0;
+        }
+
+        std::vector<std::string> lines;
+        lines.push_back("Selected packages:");
+        for (const auto& p : plan.requested) {
+            lines.push_back("  + " + p.name + " (" + p.version + ")");
+        }
+        if (!plan.required_deps.empty()) {
+            lines.push_back("Required dependencies:");
+            for (const auto& p : plan.required_deps) {
+                lines.push_back("  + " + p.name + " (" + p.version + ")");
+            }
+        }
+        if (!plan.optional_deps.empty()) {
+            lines.push_back("Optional dependencies:");
+            for (const auto& p : plan.optional_deps) {
+                lines.push_back("  ? " + p.name + " (" + p.version + ")");
+            }
+        }
+        for (const auto& s : plan.skipped_detected) {
+            lines.push_back("  = Already present: " + s);
+        }
+        for (const auto& w : plan.warnings) {
+            lines.push_back("  ! " + w);
+        }
+
+        std::vector<std::pair<char, std::string>> choices = {{'Y', "Install all"}};
+        if (!plan.required_deps.empty()) {
+            choices.push_back({'S', "Selected only"});
+        }
+        if (!plan.optional_deps.empty()) {
+            choices.push_back({'O', "Include optional"});
+        }
+        choices.push_back({'N', "Cancel"});
+
+        const char choice = tui_interface->confirm_dialog("Confirm Installation", lines, choices);
+        if (choice == '\0' || choice == 'N' || choice == 'n') {
+            std::cout << "Installation cancelled.\n";
+            return 0;
+        }
+
+        const bool include_deps = (choice != 'S' && choice != 's');
+        const bool include_optional = (choice == 'O' || choice == 'o');
+        const auto queue = plan.ordered_queue(include_deps, include_optional);
+
+        ocapps::installer::InstallOptions iopts;
+        iopts.skip_checksum = args.skip_checksum;
+        iopts.silent = true;
+        iopts.norestart = args.norestart;
+        iopts.force = args.force;
+        iopts.insecure = args.insecure;
+        iopts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
+        iopts.download_dir = ctx.cache_dir / "downloads";
+        iopts.on_cpu_warning = [&](std::string_view warn) -> bool {
+            const char c = tui_interface->confirm_dialog("CPU Compatibility Warning",
+                                                         {std::string(warn), "Install anyway?"},
+                                                         {{'Y', "Continue"}, {'N', "Abort"}});
+            return c == 'Y' || c == 'y';
+        };
+
+        bool reboot_needed = false;
+        for (size_t i = 0; i < queue.size(); ++i) {
+            const auto& pkg = queue[i];
+            std::cout << "[" << (i + 1) << "/" << queue.size() << "] Installing " << pkg.name << " (" << pkg.version
+                      << ")...\n";
+            const auto res = ocapps::installer::install_package(pkg, state_db, sys, iopts);
+            for (const auto& w : res.warnings) {
+                std::cerr << "  Warning: " << w << "\n";
+            }
+            if (!res.ok) {
+                std::cerr << "  Error: " << res.error << "\n";
+                continue;
+            }
+            reboot_needed = reboot_needed || res.reboot_required;
+            std::cout << "  Done.\n";
+        }
+
+        if (reboot_needed) {
+            std::cout << "\nA system restart is recommended to finish installation.\n";
+        }
+        std::cout << "\nFinished. Press Enter to exit...\n";
         std::cin.get();
         return 0;
-    }
-    catch (const std::exception& e)
-    {
-        std::cerr << "Exception: " << e.what() << std::endl;
+    } catch (const std::exception& e) {
+        std::cerr << "Error: " << e.what() << "\n";
         return 1;
     }
 }
