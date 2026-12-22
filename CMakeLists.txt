@@ -207,6 +207,8 @@ add_library(ocapps_core STATIC
     src/core/db.cpp
     src/core/net.cpp
     src/core/utils.cpp
+    src/core/repo.cpp
+    src/core/search.cpp
 )
 target_link_libraries(ocapps_core PUBLIC ocapps_platform)
 if(NOT MSVC)
