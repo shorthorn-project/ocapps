@@ -1,7 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"C:/build_libcpr/cpr/build/_deps/curl-subbuild/cmake_install.cmake"
-	],
-	"Parallel" : false
-}

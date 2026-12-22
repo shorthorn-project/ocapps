@@ -1,0 +1,10 @@
+[info]
+name = "Official repo"
+author = "shorthorn-project"
+revision = 1
+updated_at = "2026-12-22T08:50:00Z"
+
+[categories.runtimes]
+file = "runtimes.toml"
+sha256 = "f69437940deaf7ca4a9f94bb5f06c6e052766d5c006a93341fc71f9d1cd43aa1"
+updated_at = "2026-12-22T08:50:00Z"

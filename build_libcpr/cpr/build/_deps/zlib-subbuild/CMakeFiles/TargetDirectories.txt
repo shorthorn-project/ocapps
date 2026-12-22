@@ -1,3 +1,0 @@
-C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/zlib-populate.dir
-C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/ALL_BUILD.dir
-C:/build_libcpr/cpr/build/_deps/zlib-subbuild/CMakeFiles/ZERO_CHECK.dir
