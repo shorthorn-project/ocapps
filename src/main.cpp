@@ -97,6 +97,7 @@ int main(int argc, char* argv[]) {
                            "Space/Enter: toggle | /: search | i/F10: install | b/Esc: back")
                 .theme_unicode(false)
                 .layout_centering(true, true)
+                .layout_content_width(40, 96)
                 .add_sections(sections)
                 .keys_custom_shortcut('/', "Search")
                 .on_custom_command([&](const char key, ::tui::NavigationTUI::NavigationState) -> bool {

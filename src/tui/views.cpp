@@ -29,7 +29,7 @@ namespace ocapps::tui {
                     }
                     const auto compat = system::check_compatibility(pkg, sys);
                     if (!compat.compatible && !compat.reasons.empty()) {
-                        label += " [! " + compat.reasons.front() + "]";
+                        label += " [! incompat]";
                     }
 
                     std::string desc = pkg.description;
@@ -37,6 +37,14 @@ namespace ocapps::tui {
                         if (!desc.empty()) desc += " | ";
                         desc += "OCA: " + pkg.oca.spoof;
                         if (pkg.oca.wined3d) desc += " + WineD3D";
+                    }
+                    if (!compat.compatible && !compat.reasons.empty()) {
+                        if (!desc.empty()) desc += "\n";
+                        desc += "! ";
+                        for (size_t i = 0; i < compat.reasons.size(); ++i) {
+                            if (i > 0) desc += "; ";
+                            desc += compat.reasons[i];
+                        }
                     }
 
                     ::tui::SelectableItem item(std::move(label), std::move(desc));
