@@ -213,6 +213,7 @@ add_library(ocapps_core STATIC
     src/core/oca.cpp
     src/core/pe.cpp
     src/core/inspect.cpp
+    src/core/installer.cpp
 )
 target_link_libraries(ocapps_core PUBLIC ocapps_platform)
 if(NOT MSVC)

@@ -1,16 +1,56 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
-
+#include "ocapps/core/db.hpp"
 #include "ocapps/core/model.hpp"
+#include "ocapps/core/system.hpp"
 
 namespace ocapps::installer {
 
-    std::vector<model::Application>
-    get_install_queue(const std::vector<model::Application>& selected_apps, const std::vector<model::Repository>& repos,
-                      const std::function<bool(const std::string&)>& is_installed,
-                      const std::function<std::string(const std::string&)>& get_installed_version);
+    using RuntimeDetector = std::function<std::optional<std::string>(const model::Package&)>;
+
+    struct InstallPlan {
+        std::vector<model::Package> requested;
+        std::vector<model::Package> required_deps;
+        std::vector<model::Package> optional_deps;
+        std::vector<std::string> skipped_detected;
+        std::vector<std::string> warnings;
+        std::vector<std::string> errors;
+
+        [[nodiscard]] std::vector<model::Package> ordered_queue(bool include_deps, bool include_optional) const;
+    };
+
+    struct InstallOptions {
+        bool skip_checksum = false;
+        bool silent = true;
+        bool norestart = false;
+        bool force = false;
+        bool insecure = false;
+        std::filesystem::path ca_override;
+        std::filesystem::path download_dir;
+        std::function<bool(std::string_view warning)> on_cpu_warning;
+    };
+
+    struct ActionResult {
+        bool ok = false;
+        bool reboot_required = false;
+        std::string error;
+        std::vector<std::string> warnings;
+    };
+
+    InstallPlan build_install_plan(const std::vector<model::Package>& selected_pkgs,
+                                   const std::vector<model::Repository>& repos, const db::StateDB& state_db,
+                                   const system::SystemInfo& sys, bool skip_deps = false, bool force = false,
+                                   RuntimeDetector runtime_detector = {});
+
+    ActionResult install_package(const model::Package& pkg, db::StateDB& state_db, const system::SystemInfo& sys,
+                                 const InstallOptions& opts);
+
+    ActionResult uninstall_package(const std::string& pkg_id, db::StateDB& state_db);
 
 } // namespace ocapps::installer
