@@ -1,227 +1,443 @@
 #include "ocapps/core/parser.hpp"
-#include <iostream>
-#include <map>
+
+#include <algorithm>
+#include <cctype>
+#include <fstream>
 #include <sstream>
-#include <unordered_map>
+#include <stdexcept>
+#include <tomlc17.h>
+#include "ocapps/core/version.hpp"
 
 namespace ocapps::parser {
 
     namespace {
-        using IniData = std::map<std::string, std::map<std::string, std::string>>;
 
-        std::string trim(const std::string& str)
-        {
-            if (str.empty())
-                return "";
+        struct TomlDoc {
+            toml_result_t res{};
 
-            auto first = str.find_first_not_of(" \t\r\n");
-
-            if (first == std::string::npos)
-                return "";
-
-            auto last = str.find_last_not_of(" \t\r\n");
-            return str.substr(first, (last - first + 1));
-        }
-
-        std::string unquote(const std::string& str)
-        {
-            std::string s = trim(str);
-
-            if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
-                return s.substr(1, s.size() - 2);
-
-            return s;
-        }
-
-        std::string strip_comments(const std::string& line)
-        {
-            bool in_quotes = false;
-            for (size_t i = 0; i < line.size(); ++i)
-            {
-                if (line[i] == '"')
-                    in_quotes = !in_quotes;
-
-                if (!in_quotes && (line[i] == '#' || line[i] == ';'))
-                    return line.substr(0, i);
-            }
-            return line;
-        }
-
-        std::vector<std::string> split(const std::string& s, char delim)
-        {
-            std::vector<std::string> elems;
-            std::stringstream ss(s);
-            std::string item;
-
-            while (std::getline(ss, item, delim))
-                if (!item.empty())
-                    elems.push_back(item);
-
-            return elems;
-        }
-
-        IniData parse_to_ini(std::istream& is)
-        {
-            IniData data;
-            std::string current_section;
-            std::string line;
-
-            size_t line_counter = 0;
-            while (std::getline(is, line))
-            {
-                line_counter++;
-                std::string original = line;
-                line = strip_comments(line);
-                std::string trimmed = trim(line);
-
-                if (trimmed.empty())
-                    continue;
-
-                if (trimmed.front() == '[' && trimmed.back() == ']')
-                {
-                    current_section = trimmed.substr(1, trimmed.size() - 2);
-                    data[current_section];
+            TomlDoc(std::string_view text, std::string_view source_name) {
+                std::string name_copy(source_name);
+                res = toml_parse_named(text.data(), static_cast<int>(text.size()),
+                                       name_copy.empty() ? nullptr : name_copy.c_str());
+                if (!res.ok) {
+                    std::string err = res.errmsg[0] ? std::string(res.errmsg) : "TOML syntax error";
+                    toml_free(res);
+                    throw std::runtime_error(err);
                 }
-                else
-                {
-                    size_t eq_pos = trimmed.find('=');
-                    if (eq_pos != std::string::npos)
-                    {
-                        std::string key = unquote(trimmed.substr(0, eq_pos));
-                        std::string val = unquote(trimmed.substr(eq_pos + 1));
+            }
 
-                        if (!current_section.empty())
-                            data[current_section][key] = val;
+            ~TomlDoc() { toml_free(res); }
+
+            TomlDoc(const TomlDoc&) = delete;
+            TomlDoc& operator=(const TomlDoc&) = delete;
+        };
+
+        std::string read_file_all(const std::filesystem::path& path) {
+            std::ifstream ifs(path, std::ios::binary);
+            if (!ifs.is_open()) {
+                throw std::runtime_error("Cannot open file: " + path.string());
+            }
+            std::ostringstream oss;
+            oss << ifs.rdbuf();
+            return oss.str();
+        }
+
+        std::string get_str(toml_datum_t tab, const char* key, const std::string& def = {}) {
+            toml_datum_t d = toml_get(tab, key);
+            if (d.type == TOML_STRING && d.u.str.ptr != nullptr) {
+                return std::string(d.u.str.ptr, static_cast<size_t>(d.u.str.len));
+            }
+            return def;
+        }
+
+        bool get_bool(toml_datum_t tab, const char* key, bool def = false) {
+            toml_datum_t d = toml_get(tab, key);
+            return (d.type == TOML_BOOLEAN) ? d.u.boolean : def;
+        }
+
+        int64_t get_int(toml_datum_t tab, const char* key, int64_t def = 0) {
+            toml_datum_t d = toml_get(tab, key);
+            return (d.type == TOML_INT64) ? d.u.int64 : def;
+        }
+
+        std::vector<std::string> get_str_array(toml_datum_t tab, const char* key) {
+            std::vector<std::string> out;
+            toml_datum_t arr = toml_get(tab, key);
+            if (arr.type != TOML_ARRAY) {
+                return out;
+            }
+            out.reserve(static_cast<size_t>(arr.u.arr.size));
+            for (int32_t i = 0; i < arr.u.arr.size; ++i) {
+                const toml_datum_t& elem = arr.u.arr.elem[i];
+                if (elem.type == TOML_STRING && elem.u.str.ptr != nullptr) {
+                    out.emplace_back(elem.u.str.ptr, static_cast<size_t>(elem.u.str.len));
+                }
+            }
+            return out;
+        }
+
+        bool is_bare_key(std::string_view key) {
+            if (key.empty()) return false;
+            for (char c : key) {
+                const unsigned char u = static_cast<unsigned char>(c);
+                if (!(std::isalnum(u) || c == '_' || c == '-')) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        std::string escape_string(std::string_view s) {
+            std::string out;
+            out.reserve(s.size() + 2);
+            out.push_back('"');
+            for (char c : s) {
+                switch (c) {
+                case '\\': out += "\\\\"; break;
+                case '"': out += "\\\""; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:
+                    if (static_cast<unsigned char>(c) < 0x20) {
+                        char buf[8];
+                        std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned char>(c));
+                        out += buf;
+                    } else {
+                        out.push_back(c);
                     }
+                    break;
                 }
             }
-            return data;
+            out.push_back('"');
+            return out;
         }
+
+        std::string format_key(std::string_view key) {
+            return is_bare_key(key) ? std::string(key) : escape_string(key);
+        }
+
+        std::string format_str_array(const std::vector<std::string>& arr) {
+            std::string out = "[";
+            for (size_t i = 0; i < arr.size(); ++i) {
+                if (i > 0) out += ", ";
+                out += escape_string(arr[i]);
+            }
+            out.push_back(']');
+            return out;
+        }
+
+        std::string format_dep_array(const std::vector<model::DepSpec>& deps) {
+            std::vector<std::string> raw;
+            raw.reserve(deps.size());
+            for (const auto& d : deps) {
+                raw.push_back(version::format_dep_spec(d));
+            }
+            return format_str_array(raw);
+        }
+
     } // namespace
 
-    model::MainRepo parse_index(std::istream& is)
-    {
-        auto data = parse_to_ini(is);
-        model::MainRepo index;
+    std::vector<model::Source> parse_sources_str(std::string_view toml_text, std::string_view source_name) {
+        TomlDoc doc(toml_text, source_name);
+        std::vector<model::Source> sources;
 
-        auto info_it = data.find("info");
-        if (info_it != data.end())
-        {
-            const auto& fields = info_it->second;
-            if (auto it = fields.find("name"); it != fields.end())
-                index.name = it->second;
-            if (auto it = fields.find("author"); it != fields.end())
-                index.author = it->second;
-            if (auto it = fields.find("updated_at"); it != fields.end())
-                index.updated_at = it->second;
+        toml_datum_t tab = toml_get(doc.res.toptab, "sources");
+        if (tab.type != TOML_TABLE) {
+            return sources;
+        }
+        sources.reserve(static_cast<size_t>(tab.u.tab.size));
+        for (int32_t i = 0; i < tab.u.tab.size; ++i) {
+            const toml_datum_t& val = tab.u.tab.value[i];
+            if (val.type == TOML_STRING && val.u.str.ptr != nullptr) {
+                sources.push_back(model::Source{
+                    std::string(tab.u.tab.key[i], static_cast<size_t>(tab.u.tab.len[i])),
+                    std::string(val.u.str.ptr, static_cast<size_t>(val.u.str.len)),
+                });
+            }
+        }
+        return sources;
+    }
+
+    model::RepoIndex parse_index_str(std::string_view toml_text, std::string_view source_name) {
+        TomlDoc doc(toml_text, source_name);
+        model::RepoIndex index;
+
+        toml_datum_t info = toml_get(doc.res.toptab, "info");
+        if (info.type == TOML_TABLE) {
+            index.name = get_str(info, "name");
+            index.author = get_str(info, "author");
+            index.updated_at = get_str(info, "updated_at");
+            index.revision = get_int(info, "revision", 0);
         }
 
-        auto cats_it = data.find("categories");
-
-        if (cats_it != data.end())
-            for (const auto& [id, path] : cats_it->second)
-                index.categories.push_back({id, path});
-
+        toml_datum_t cats = toml_get(doc.res.toptab, "categories");
+        if (cats.type == TOML_TABLE) {
+            index.categories.reserve(static_cast<size_t>(cats.u.tab.size));
+            for (int32_t i = 0; i < cats.u.tab.size; ++i) {
+                model::CategoryRef ref;
+                ref.id = std::string(cats.u.tab.key[i], static_cast<size_t>(cats.u.tab.len[i]));
+                const toml_datum_t& val = cats.u.tab.value[i];
+                if (val.type == TOML_STRING && val.u.str.ptr != nullptr) {
+                    ref.file = std::string(val.u.str.ptr, static_cast<size_t>(val.u.str.len));
+                } else if (val.type == TOML_TABLE) {
+                    ref.file = get_str(val, "file");
+                    ref.sha256 = get_str(val, "sha256");
+                    ref.updated_at = get_str(val, "updated_at");
+                }
+                if (!ref.file.empty()) {
+                    index.categories.push_back(std::move(ref));
+                }
+            }
+        }
         return index;
     }
 
-    model::Category parse_category(const std::string& cat_id, std::istream& is)
-    {
-        auto data = parse_to_ini(is);
+    model::Category parse_category_str(const std::string& cat_id, std::string_view toml_text,
+                                       std::string_view source_name) {
+        TomlDoc doc(toml_text, source_name);
         model::Category cat;
         cat.id = cat_id;
 
-        auto info_it = data.find("info");
-        if (info_it != data.end())
-        {
-            const auto& fields = info_it->second;
-
-            if (auto it = fields.find("name"); it != fields.end())
-                cat.name = it->second;
-
-            if (auto it = fields.find("updated_at"); it != fields.end())
-                cat.updated_at = it->second;
+        toml_datum_t info = toml_get(doc.res.toptab, "info");
+        if (info.type == TOML_TABLE) {
+            cat.name = get_str(info, "name", cat_id);
+            cat.updated_at = get_str(info, "updated_at");
+        } else {
+            cat.name = cat_id;
         }
 
-        std::vector<std::string> app_order;
-        std::unordered_map<std::string, model::Application> temp_apps;
-
-        for (const auto& [section, fields] : data)
-        {
-            if (section == "info")
-                continue;
-
-            auto parts = split(section, '.');
-
-            if (parts.size() == 3 && parts[1] == "dependencies")
-                continue;
-
-            model::Application app;
-            app.id = section;
-
-            if (auto it = fields.find("name"); it != fields.end())
-                app.name = it->second;
-
-            if (auto it = fields.find("version"); it != fields.end())
-                app.version = it->second;
-
-            if (auto it = fields.find("description"); it != fields.end())
-                app.description = it->second;
-
-            if (auto it = fields.find("url"); it != fields.end())
-                app.url = it->second;
-
-            if (auto it = fields.find("checksum"); it != fields.end())
-                app.checksum = it->second;
-
-            if (auto it = fields.find("options"); it != fields.end())
-                app.options = it->second;
-
-            if (auto it = fields.find("reboot"); it != fields.end())
-                app.reboot = (it->second == "true" || it->second == "1");
-
-            temp_apps[section] = app;
-            app_order.push_back(section);
+        toml_datum_t pkgs = toml_get(doc.res.toptab, "pkg");
+        if (pkgs.type != TOML_TABLE) {
+            return cat;
         }
 
-        for (const auto& [section, fields] : data)
-        {
-            auto parts = split(section, '.');
-            if (parts.size() == 3 && parts[1] == "dependencies")
-            {
-                std::string parent_id = parts[0];
-                std::string dep_id = parts[2];
+        cat.packages.reserve(static_cast<size_t>(pkgs.u.tab.size));
+        for (int32_t i = 0; i < pkgs.u.tab.size; ++i) {
+            const toml_datum_t& ptab = pkgs.u.tab.value[i];
+            if (ptab.type != TOML_TABLE) {
+                continue;
+            }
 
-                auto app_it = temp_apps.find(parent_id);
-                if (app_it != temp_apps.end())
-                {
-                    model::Dependency dep;
-                    dep.id = dep_id;
+            model::Package pkg;
+            pkg.id = std::string(pkgs.u.tab.key[i], static_cast<size_t>(pkgs.u.tab.len[i]));
+            pkg.name = get_str(ptab, "name", pkg.id);
+            pkg.version = get_str(ptab, "version");
+            pkg.description = get_str(ptab, "description");
+            pkg.url = get_str(ptab, "url");
+            pkg.sha256 = get_str(ptab, "sha256");
+            if (pkg.sha256.empty()) {
+                pkg.sha256 = get_str(ptab, "checksum");
+            }
+            pkg.options = get_str(ptab, "options");
+            pkg.install_dir = get_str(ptab, "install_dir");
+            pkg.detect_reg = get_str(ptab, "detect_reg");
+            pkg.detect_file = get_str(ptab, "detect_file");
+            pkg.type = model::parse_package_type(get_str(ptab, "type", "auto"));
+            pkg.reboot = get_bool(ptab, "reboot", false);
 
-                    if (auto it = fields.find("name"); it != fields.end())
-                        dep.name = it->second;
-
-                    if (auto it = fields.find("version"); it != fields.end())
-                        dep.version = it->second;
-
-                    if (auto it = fields.find("url"); it != fields.end())
-                        dep.url = it->second;
-
-                    if (auto it = fields.find("checksum"); it != fields.end())
-                        dep.checksum = it->second;
-
-                    if (auto it = fields.find("options"); it != fields.end())
-                        dep.options = it->second;
-
-                    app_it->second.dependencies.push_back(std::move(dep));
+            for (const auto& raw_dep : get_str_array(ptab, "deps")) {
+                auto spec = version::parse_dep_spec(raw_dep);
+                if (!spec.id.empty()) {
+                    pkg.deps.push_back(std::move(spec));
                 }
             }
+            for (const auto& raw_opt : get_str_array(ptab, "optional_deps")) {
+                auto spec = version::parse_dep_spec(raw_opt);
+                if (!spec.id.empty()) {
+                    pkg.optional_deps.push_back(std::move(spec));
+                }
+            }
+
+            toml_datum_t req = toml_get(ptab, "requires");
+            if (req.type == TOML_TABLE) {
+                pkg.requires_sys.min_oca = get_str(req, "min_oca");
+                pkg.requires_sys.min_cpu = model::parse_cpu(get_str(req, "min_cpu", "auto"));
+                pkg.requires_sys.arch = model::parse_arch(get_str(req, "arch", "any"));
+            }
+
+            toml_datum_t oca = toml_get(ptab, "oca");
+            if (oca.type == TOML_TABLE) {
+                pkg.oca.installer_spoof = get_str(oca, "installer_spoof");
+                pkg.oca.spoof = get_str(oca, "spoof");
+                pkg.oca.wined3d = get_bool(oca, "wined3d", false);
+                pkg.oca.layers = get_str_array(oca, "layers");
+                pkg.oca.targets = get_str_array(oca, "targets");
+            }
+
+            cat.packages.push_back(std::move(pkg));
+        }
+        return cat;
+    }
+
+    std::vector<model::InstalledApp> parse_state_db_str(std::string_view toml_text, std::string_view source_name) {
+        TomlDoc doc(toml_text, source_name);
+        std::vector<model::InstalledApp> apps;
+
+        toml_datum_t tab = toml_get(doc.res.toptab, "installed");
+        if (tab.type != TOML_TABLE) {
+            return apps;
+        }
+        apps.reserve(static_cast<size_t>(tab.u.tab.size));
+        for (int32_t i = 0; i < tab.u.tab.size; ++i) {
+            const toml_datum_t& atab = tab.u.tab.value[i];
+            if (atab.type != TOML_TABLE) {
+                continue;
+            }
+            model::InstalledApp app;
+            app.id = std::string(tab.u.tab.key[i], static_cast<size_t>(tab.u.tab.len[i]));
+            app.version = get_str(atab, "version");
+            app.install_dir = get_str(atab, "install_dir");
+            app.uninstall_cmd = get_str(atab, "uninstall_cmd");
+            app.oca_targets = get_str_array(atab, "oca_targets");
+            app.wined3d_files = get_str_array(atab, "wined3d_files");
+            app.layer_targets = get_str_array(atab, "layer_targets");
+            apps.push_back(std::move(app));
+        }
+        return apps;
+    }
+
+    std::vector<model::Source> parse_sources_file(const std::filesystem::path& path) {
+        return parse_sources_str(read_file_all(path), path.string());
+    }
+
+    model::RepoIndex parse_index_file(const std::filesystem::path& path) {
+        return parse_index_str(read_file_all(path), path.string());
+    }
+
+    model::Category parse_category_file(const std::string& cat_id, const std::filesystem::path& path) {
+        return parse_category_str(cat_id, read_file_all(path), path.string());
+    }
+
+    std::vector<model::InstalledApp> parse_state_db_file(const std::filesystem::path& path) {
+        return parse_state_db_str(read_file_all(path), path.string());
+    }
+
+    std::string serialize_sources(const std::vector<model::Source>& sources) {
+        std::string out = "[sources]\n";
+        for (const auto& s : sources) {
+            out += format_key(s.id) + " = " + escape_string(s.path_or_url) + "\n";
+        }
+        return out;
+    }
+
+    std::string serialize_index(const model::RepoIndex& index) {
+        std::string out = "[info]\n";
+        out += "name = " + escape_string(index.name) + "\n";
+        out += "author = " + escape_string(index.author) + "\n";
+        out += "revision = " + std::to_string(index.revision) + "\n";
+        if (!index.updated_at.empty()) {
+            out += "updated_at = " + escape_string(index.updated_at) + "\n";
+        }
+        for (const auto& cat : index.categories) {
+            out += "\n[categories." + format_key(cat.id) + "]\n";
+            out += "file = " + escape_string(cat.file) + "\n";
+            if (!cat.sha256.empty()) {
+                out += "sha256 = " + escape_string(cat.sha256) + "\n";
+            }
+            if (!cat.updated_at.empty()) {
+                out += "updated_at = " + escape_string(cat.updated_at) + "\n";
+            }
+        }
+        return out;
+    }
+
+    std::string serialize_category(const model::Category& category) {
+        std::string out = "[info]\n";
+        out += "name = " + escape_string(category.name) + "\n";
+        if (!category.updated_at.empty()) {
+            out += "updated_at = " + escape_string(category.updated_at) + "\n";
         }
 
-        for (const auto& id : app_order)
-            cat.apps.push_back(temp_apps[id]);
+        for (const auto& pkg : category.packages) {
+            const std::string pkey = format_key(pkg.id);
+            out += "\n[pkg." + pkey + "]\n";
+            out += "name = " + escape_string(pkg.name) + "\n";
+            if (!pkg.version.empty()) out += "version = " + escape_string(pkg.version) + "\n";
+            if (!pkg.description.empty()) out += "description = " + escape_string(pkg.description) + "\n";
+            if (!pkg.url.empty()) out += "url = " + escape_string(pkg.url) + "\n";
+            if (!pkg.sha256.empty()) out += "sha256 = " + escape_string(pkg.sha256) + "\n";
+            if (pkg.type != model::PackageType::Auto) {
+                out += "type = " + escape_string(model::package_type_to_string(pkg.type)) + "\n";
+            }
+            if (!pkg.options.empty()) out += "options = " + escape_string(pkg.options) + "\n";
+            if (!pkg.install_dir.empty()) out += "install_dir = " + escape_string(pkg.install_dir) + "\n";
+            if (!pkg.detect_reg.empty()) out += "detect_reg = " + escape_string(pkg.detect_reg) + "\n";
+            if (!pkg.detect_file.empty()) out += "detect_file = " + escape_string(pkg.detect_file) + "\n";
+            if (!pkg.deps.empty()) out += "deps = " + format_dep_array(pkg.deps) + "\n";
+            if (!pkg.optional_deps.empty()) out += "optional_deps = " + format_dep_array(pkg.optional_deps) + "\n";
+            if (pkg.reboot) out += "reboot = true\n";
 
-        return cat;
+            const bool has_req = !pkg.requires_sys.min_oca.empty() ||
+                pkg.requires_sys.min_cpu != model::CpuLevel::Auto ||
+                pkg.requires_sys.arch != model::Arch::Any;
+            if (has_req) {
+                out += "\n[pkg." + pkey + ".requires]\n";
+                if (!pkg.requires_sys.min_oca.empty()) {
+                    out += "min_oca = " + escape_string(pkg.requires_sys.min_oca) + "\n";
+                }
+                if (pkg.requires_sys.min_cpu != model::CpuLevel::Auto) {
+                    out += "min_cpu = " + escape_string(model::cpu_to_string(pkg.requires_sys.min_cpu)) + "\n";
+                }
+                if (pkg.requires_sys.arch != model::Arch::Any) {
+                    out += "arch = " + escape_string(model::arch_to_string(pkg.requires_sys.arch)) + "\n";
+                }
+            }
+
+            const bool has_oca = !pkg.oca.installer_spoof.empty() || !pkg.oca.spoof.empty() || pkg.oca.wined3d ||
+                !pkg.oca.layers.empty() || !pkg.oca.targets.empty();
+            if (has_oca) {
+                out += "\n[pkg." + pkey + ".oca]\n";
+                if (!pkg.oca.installer_spoof.empty()) {
+                    out += "installer_spoof = " + escape_string(pkg.oca.installer_spoof) + "\n";
+                }
+                if (!pkg.oca.spoof.empty()) out += "spoof = " + escape_string(pkg.oca.spoof) + "\n";
+                if (pkg.oca.wined3d) out += "wined3d = true\n";
+                if (!pkg.oca.layers.empty()) out += "layers = " + format_str_array(pkg.oca.layers) + "\n";
+                if (!pkg.oca.targets.empty()) out += "targets = " + format_str_array(pkg.oca.targets) + "\n";
+            }
+        }
+        return out;
+    }
+
+    std::string serialize_state_db(const std::vector<model::InstalledApp>& apps) {
+        std::string out;
+        for (const auto& app : apps) {
+            if (!out.empty()) out.push_back('\n');
+            out += "[installed." + format_key(app.id) + "]\n";
+            out += "version = " + escape_string(app.version) + "\n";
+            if (!app.install_dir.empty()) out += "install_dir = " + escape_string(app.install_dir) + "\n";
+            if (!app.uninstall_cmd.empty()) out += "uninstall_cmd = " + escape_string(app.uninstall_cmd) + "\n";
+            if (!app.oca_targets.empty()) out += "oca_targets = " + format_str_array(app.oca_targets) + "\n";
+            if (!app.wined3d_files.empty()) out += "wined3d_files = " + format_str_array(app.wined3d_files) + "\n";
+            if (!app.layer_targets.empty()) out += "layer_targets = " + format_str_array(app.layer_targets) + "\n";
+        }
+        return out;
+    }
+
+    void write_file_atomic(const std::filesystem::path& path, std::string_view content) {
+        if (path.has_parent_path()) {
+            std::filesystem::create_directories(path.parent_path());
+        }
+        const std::filesystem::path tmp = path.string() + ".tmp";
+        {
+            std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+            if (!ofs.is_open()) {
+                throw std::runtime_error("Cannot open temp file for writing: " + tmp.string());
+            }
+            ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
+            ofs.flush();
+            if (!ofs.good()) {
+                throw std::runtime_error("Failed writing temp file: " + tmp.string());
+            }
+        }
+        std::error_code ec;
+        std::filesystem::rename(tmp, path, ec);
+        if (ec) {
+            // MSVCRT rename fails if target exists
+            std::filesystem::remove(path, ec);
+            std::filesystem::rename(tmp, path);
+        }
     }
 
 } // namespace ocapps::parser

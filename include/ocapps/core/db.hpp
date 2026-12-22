@@ -1,26 +1,15 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
+#include <optional>
 #include <string>
-#include <unordered_map>
+#include <vector>
+#include "ocapps/core/model.hpp"
 
 namespace ocapps::db {
 
-    struct InstalledApp
-    {
-        std::string id;
-        std::string version;
-        std::string uninstall_key;
-    };
-
-    class StateDB
-    {
-    private:
-        std::filesystem::path db_path_;
-        std::unordered_map<std::string, InstalledApp> cache_;
-
-        static std::string trim(std::string s);
-
+    class StateDB {
     public:
         explicit StateDB(std::filesystem::path db_path);
 
@@ -29,9 +18,15 @@ namespace ocapps::db {
 
         [[nodiscard]] bool is_installed(const std::string& app_id) const;
         [[nodiscard]] std::string get_version(const std::string& app_id) const;
+        [[nodiscard]] std::optional<model::InstalledApp> get(const std::string& app_id) const;
+        [[nodiscard]] std::vector<model::InstalledApp> list() const;
 
-        void register_install(const std::string& app_id, const std::string& version, const std::string& uninstall_key);
+        void register_install(model::InstalledApp app);
         void unregister_install(const std::string& app_id);
+
+    private:
+        std::filesystem::path db_path_;
+        std::map<std::string, model::InstalledApp> cache_;
     };
 
 } // namespace ocapps::db
