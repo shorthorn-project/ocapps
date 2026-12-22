@@ -210,6 +210,7 @@ add_library(ocapps_core STATIC
     src/core/repo.cpp
     src/core/search.cpp
     src/core/system.cpp
+    src/core/oca.cpp
 )
 target_link_libraries(ocapps_core PUBLIC ocapps_platform)
 if(NOT MSVC)
