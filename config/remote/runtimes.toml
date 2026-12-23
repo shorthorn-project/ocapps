@@ -1,0 +1,68 @@
+[info]
+name = "System Runtimes & Apps"
+updated_at = "2026-12-22T08:50:00Z"
+
+[pkg.vc_redist_2015]
+name = "Visual C++ Redistributable 2015-2022"
+version = "14.40.33810"
+description = "MSVC runtime libraries for native applications"
+url = "https://example.com/vcredist.exe"
+sha256 = ""
+options = "/install /quiet /norestart"
+detect_reg = "HKLM\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86|Version"
+
+[pkg.dxwebsetup]
+name = "DirectX Web Setup"
+version = "9.0c"
+description = "Microsoft DirectX End-User Runtime"
+url = "https://example.com/dx.exe"
+sha256 = ""
+options = "/Q"
+
+[pkg.7zip]
+name = "7-Zip"
+version = "23.01"
+description = "File archiver with a high compression ratio"
+url = "https://example.com/7z.exe"
+sha256 = ""
+options = "/S"
+
+[pkg.npp]
+name = "Notepad++"
+version = "8.5.4"
+description = "Free source code editor and Notepad replacement"
+url = "https://example.com/npp.exe"
+sha256 = ""
+options = "/S"
+
+[pkg.vlc]
+name = "VLC Media Player"
+version = "3.0.18"
+description = "Free and open source cross-platform multimedia player"
+url = "https://example.com/vlc.exe"
+sha256 = ""
+options = "/L=1033 /S"
+
+[pkg."example.app"]
+name = "Example App"
+version = "2.1.0"
+description = "Requires OCA 4.7+, VC++ runtime, Win10 spoof and WineD3D"
+url = "https://example.com/app.zip"
+sha256 = ""
+type = "zip"
+install_dir = "%ProgramFiles%\\ExampleApp"
+deps = ["vc_redist_2015 >= 14.40"]
+optional_deps = ["dxwebsetup"]
+reboot = false
+
+[pkg."example.app".requires]
+min_oca = "4.7.0"
+min_cpu = "auto"
+arch = "x86"
+
+[pkg."example.app".oca]
+installer_spoof = "win10_22h2"
+spoof = "win10_22h2"
+wined3d = true
+layers = ["HIGHDPIAWARE"]
+targets = ["%ProgramFiles%\\ExampleApp\\app.exe"]

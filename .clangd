@@ -1,0 +1,5 @@
+CompileFlags:
+  Compiler: i686-w64-mingw32-g++
+  Add:
+    - -target
+    - i686-w64-mingw32

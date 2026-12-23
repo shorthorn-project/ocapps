@@ -1,0 +1,243 @@
+#include "ocapps/core/net.hpp"
+
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <curl/curl.h>
+#include <fstream>
+#include <mbedtls/sha256.h>
+#include "ocapps/platform/ca_bundle.hpp"
+
+namespace ocapps::net {
+
+    namespace {
+
+        struct CurlGlobalGuard {
+            CurlGlobalGuard() { curl_global_init(CURL_GLOBAL_DEFAULT); }
+            ~CurlGlobalGuard() { curl_global_cleanup(); }
+        };
+
+        void ensure_curl_init() {
+            static CurlGlobalGuard guard;
+            (void)guard;
+        }
+
+        struct EasyHandle {
+            CURL* ptr = nullptr;
+            EasyHandle() : ptr(curl_easy_init()) {}
+            ~EasyHandle() {
+                if (ptr) curl_easy_cleanup(ptr);
+            }
+            EasyHandle(const EasyHandle&) = delete;
+            EasyHandle& operator=(const EasyHandle&) = delete;
+        };
+
+        struct HeaderList {
+            curl_slist* ptr = nullptr;
+            ~HeaderList() {
+                if (ptr) curl_slist_free_all(ptr);
+            }
+            void append(const std::string& line) { ptr = curl_slist_append(ptr, line.c_str()); }
+        };
+
+        size_t write_file_cb(char* data, size_t size, size_t nmemb, void* userdata) {
+            auto* ofs = static_cast<std::ofstream*>(userdata);
+            const size_t total = size * nmemb;
+            ofs->write(data, static_cast<std::streamsize>(total));
+            return ofs->good() ? total : 0;
+        }
+
+        size_t header_cb(char* buffer, size_t size, size_t nitems, void* userdata) {
+            const size_t total = size * nitems;
+            std::string_view line(buffer, total);
+            auto* etag_out = static_cast<std::string*>(userdata);
+
+            if (line.size() >= 5) {
+                std::string prefix;
+                prefix.reserve(5);
+                for (size_t i = 0; i < 5; ++i) {
+                    prefix.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(line[i]))));
+                }
+                if (prefix == "etag:") {
+                    std::string_view val = line.substr(5);
+                    while (!val.empty() && std::isspace(static_cast<unsigned char>(val.front()))) {
+                        val.remove_prefix(1);
+                    }
+                    while (!val.empty() && std::isspace(static_cast<unsigned char>(val.back()))) {
+                        val.remove_suffix(1);
+                    }
+                    *etag_out = std::string(val);
+                }
+            }
+            return total;
+        }
+
+        int progress_cb(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t, curl_off_t) {
+            auto* fn = static_cast<const std::function<void(uint64_t, uint64_t)>*>(clientp);
+            if (fn && *fn) {
+                (*fn)(dlnow > 0 ? static_cast<uint64_t>(dlnow) : 0u,
+                      dltotal > 0 ? static_cast<uint64_t>(dltotal) : 0u);
+            }
+            return 0;
+        }
+
+        std::string to_hex_lower(const unsigned char digest[32]) {
+            static constexpr char kHex[] = "0123456789abcdef";
+            std::string out(64, '0');
+            for (size_t i = 0; i < 32; ++i) {
+                out[i * 2] = kHex[(digest[i] >> 4) & 0x0F];
+                out[i * 2 + 1] = kHex[digest[i] & 0x0F];
+            }
+            return out;
+        }
+
+    } // namespace
+
+    DownloadResult download_file(std::string_view url, const std::filesystem::path& dest, const DownloadOptions& opts) {
+        ensure_curl_init();
+        DownloadResult result;
+
+        EasyHandle curl;
+        if (!curl.ptr) {
+            result.error = "curl_easy_init failed";
+            return result;
+        }
+
+        if (dest.has_parent_path()) {
+            std::error_code ec;
+            std::filesystem::create_directories(dest.parent_path(), ec);
+        }
+
+        const std::filesystem::path part_path = dest.string() + ".part";
+        std::ofstream ofs(part_path, std::ios::binary | std::ios::trunc);
+        if (!ofs.is_open()) {
+            result.error = "Cannot open destination file: " + part_path.string();
+            return result;
+        }
+
+        const std::string url_str(url);
+        curl_easy_setopt(curl.ptr, CURLOPT_URL, url_str.c_str());
+        curl_easy_setopt(curl.ptr, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl.ptr, CURLOPT_MAXREDIRS, 10L);
+        curl_easy_setopt(curl.ptr, CURLOPT_USERAGENT, "ocapps/0.2");
+        curl_easy_setopt(curl.ptr, CURLOPT_CONNECTTIMEOUT, 15L);
+        curl_easy_setopt(curl.ptr, CURLOPT_TIMEOUT, opts.timeout_sec);
+        curl_easy_setopt(curl.ptr, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl.ptr, CURLOPT_WRITEFUNCTION, write_file_cb);
+        curl_easy_setopt(curl.ptr, CURLOPT_WRITEDATA, &ofs);
+        curl_easy_setopt(curl.ptr, CURLOPT_HEADERFUNCTION, header_cb);
+        curl_easy_setopt(curl.ptr, CURLOPT_HEADERDATA, &result.etag);
+
+        HeaderList headers;
+        if (!opts.if_none_match.empty()) {
+            headers.append("If-None-Match: " + opts.if_none_match);
+            curl_easy_setopt(curl.ptr, CURLOPT_HTTPHEADER, headers.ptr);
+        }
+
+        if (opts.on_progress) {
+            curl_easy_setopt(curl.ptr, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(curl.ptr, CURLOPT_XFERINFOFUNCTION, progress_cb);
+            curl_easy_setopt(curl.ptr, CURLOPT_XFERINFODATA, const_cast<void*>(static_cast<const void*>(&opts.on_progress)));
+        }
+
+        if (opts.insecure) {
+            curl_easy_setopt(curl.ptr, CURLOPT_SSL_VERIFYPEER, 0L);
+            curl_easy_setopt(curl.ptr, CURLOPT_SSL_VERIFYHOST, 0L);
+        } else {
+            curl_easy_setopt(curl.ptr, CURLOPT_SSL_VERIFYPEER, 1L);
+            curl_easy_setopt(curl.ptr, CURLOPT_SSL_VERIFYHOST, 2L);
+
+            std::string ca_path;
+            if (!opts.ca_override.empty() && std::filesystem::exists(opts.ca_override)) {
+                ca_path = opts.ca_override.string();
+            } else if (const char* env_ca = std::getenv("CURL_CA_BUNDLE");
+                       env_ca && env_ca[0] && std::filesystem::exists(env_ca)) {
+                ca_path = env_ca;
+            }
+
+            if (!ca_path.empty()) {
+                curl_easy_setopt(curl.ptr, CURLOPT_CAINFO, ca_path.c_str());
+            } else {
+                curl_blob blob{};
+                blob.data = const_cast<unsigned char*>(ocapps_ca_bundle_pem);
+                blob.len = ocapps_ca_bundle_pem_len;
+                blob.flags = CURL_BLOB_NOCOPY;
+                curl_easy_setopt(curl.ptr, CURLOPT_CAINFO_BLOB, &blob);
+            }
+        }
+
+        const CURLcode rc = curl_easy_perform(curl.ptr);
+        curl_easy_getinfo(curl.ptr, CURLINFO_RESPONSE_CODE, &result.http_code);
+        ofs.close();
+
+        std::error_code ec;
+        if (rc != CURLE_OK) {
+            std::filesystem::remove(part_path, ec);
+            result.error = curl_easy_strerror(rc);
+            return result;
+        }
+
+        if (result.http_code == 304) {
+            std::filesystem::remove(part_path, ec);
+            result.ok = true;
+            result.not_modified = true;
+            return result;
+        }
+
+        if (result.http_code != 200) {
+            std::filesystem::remove(part_path, ec);
+            result.error = "HTTP status " + std::to_string(result.http_code);
+            return result;
+        }
+
+        std::filesystem::rename(part_path, dest, ec);
+        if (ec) {
+            std::filesystem::remove(dest, ec);
+            std::filesystem::rename(part_path, dest, ec);
+            if (ec) {
+                result.error = "Failed to move downloaded file into place: " + ec.message();
+                return result;
+            }
+        }
+
+        result.ok = true;
+        return result;
+    }
+
+    std::string sha256_bytes(std::string_view data) {
+        unsigned char digest[32]{};
+        mbedtls_sha256_context ctx;
+        mbedtls_sha256_init(&ctx);
+        mbedtls_sha256_starts(&ctx, 0);
+        if (!data.empty()) {
+            mbedtls_sha256_update(&ctx, reinterpret_cast<const unsigned char*>(data.data()), data.size());
+        }
+        mbedtls_sha256_finish(&ctx, digest);
+        mbedtls_sha256_free(&ctx);
+        return to_hex_lower(digest);
+    }
+
+    std::string sha256_file(const std::filesystem::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open()) {
+            return {};
+        }
+
+        mbedtls_sha256_context ctx;
+        mbedtls_sha256_init(&ctx);
+        mbedtls_sha256_starts(&ctx, 0);
+
+        std::array<char, 32768> buf{};
+        while (file.read(buf.data(), static_cast<std::streamsize>(buf.size())) || file.gcount() > 0) {
+            mbedtls_sha256_update(&ctx, reinterpret_cast<const unsigned char*>(buf.data()),
+                                  static_cast<size_t>(file.gcount()));
+        }
+
+        unsigned char digest[32]{};
+        mbedtls_sha256_finish(&ctx, digest);
+        mbedtls_sha256_free(&ctx);
+        return to_hex_lower(digest);
+    }
+
+} // namespace ocapps::net
