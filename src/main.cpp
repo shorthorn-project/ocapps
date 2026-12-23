@@ -9,6 +9,7 @@
 
 #include "ocapps/cli/args.hpp"
 #include "ocapps/cli/commands.hpp"
+#include "ocapps/cli/progress.hpp"
 #include "ocapps/core/db.hpp"
 #include "ocapps/core/installer.hpp"
 #include "ocapps/core/model.hpp"
@@ -18,6 +19,14 @@
 #include "ocapps/core/utils.hpp"
 #include "ocapps/tui/views.hpp"
 #include "ocapps/tui/watchdog.hpp"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#include <cstdio>
+#include "ocapps/gui/app.hpp"
+#include "ocapps/gui/i18n.hpp"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -60,23 +69,12 @@ namespace {
         return filtered;
     }
 
-} // namespace
-
-int main(int argc, char* argv[]) {
-    try {
-        const ocapps::model::AppConfig ctx = ocapps::utils::initialize_config();
-        std::error_code ec;
-        fs::current_path(ctx.app_dir, ec);
-
-        const ocapps::cli::ParsedArgs args = ocapps::cli::parse(argc, argv);
-        if (args.cmd != ocapps::cli::Command::NONE) {
-            return ocapps::cli::execute(args, ctx);
-        }
-
+    int run_tui(const ocapps::cli::ParsedArgs& args, const ocapps::model::AppConfig& ctx) {
         ocapps::repo::SyncOptions sync_opts;
         sync_opts.force_update = false;
         sync_opts.insecure = args.insecure;
         sync_opts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
+        sync_opts.base_dir = ctx.app_dir;
 
         auto sources = ocapps::repo::load_sources_config(ctx.config_path);
         auto active_repos = ocapps::repo::load_cache(ctx.cache_dir, sources, sync_opts);
@@ -238,7 +236,7 @@ int main(int argc, char* argv[]) {
 
         ocapps::installer::InstallOptions iopts;
         iopts.skip_checksum = args.skip_checksum;
-        iopts.silent = true;
+        iopts.silent = args.silent;
         iopts.norestart = args.norestart;
         iopts.force = args.force;
         iopts.insecure = args.insecure;
@@ -254,9 +252,13 @@ int main(int argc, char* argv[]) {
         bool reboot_needed = false;
         for (size_t i = 0; i < queue.size(); ++i) {
             const auto& pkg = queue[i];
-            std::cout << "[" << (i + 1) << "/" << queue.size() << "] Installing " << pkg.name << " (" << pkg.version
-                      << ")...\n";
+            std::cout << "[" << (i + 1) << "/" << queue.size() << "] Installing " << fmt_item(pkg) << "...\n";
+            ocapps::cli::ConsoleProgress progress;
+            iopts.on_progress = [&](ocapps::installer::Stage st, uint64_t done, uint64_t total) {
+                progress.on_stage(st, done, total);
+            };
             const auto res = ocapps::installer::install_package(pkg, state_db, sys, iopts);
+            progress.finish();
             for (const auto& w : res.warnings) {
                 std::cerr << "  Warning: " << w << "\n";
             }
@@ -274,8 +276,120 @@ int main(int argc, char* argv[]) {
         std::cout << "\nFinished. Press Enter to exit...\n";
         std::cin.get();
         return 0;
+    }
+
+#ifdef _WIN32
+    bool ensure_console_attached(bool force_interactive_console) {
+        const HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        const DWORD out_type = (h_out && h_out != INVALID_HANDLE_VALUE) ? GetFileType(h_out) : FILE_TYPE_UNKNOWN;
+        const bool redirected = (out_type == FILE_TYPE_PIPE || out_type == FILE_TYPE_DISK);
+        if (redirected && !force_interactive_console) {
+            return false;
+        }
+
+        bool allocated = false;
+        if (GetConsoleWindow() == nullptr) {
+            using AttachConsole_t = BOOL(WINAPI*)(DWORD);
+            HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+            auto attach_fn = k32 ? reinterpret_cast<AttachConsole_t>(
+                                       reinterpret_cast<void*>(GetProcAddress(k32, "AttachConsole")))
+                                 : nullptr;
+            constexpr DWORD kAttachParent = static_cast<DWORD>(-1);
+            if (!attach_fn || !attach_fn(kAttachParent)) {
+                if (AllocConsole()) {
+                    allocated = true;
+                }
+            }
+        }
+
+        if (force_interactive_console || !redirected) {
+            HANDLE con_out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                         nullptr, OPEN_EXISTING, 0, nullptr);
+            if (con_out != INVALID_HANDLE_VALUE) {
+                SetStdHandle(STD_OUTPUT_HANDLE, con_out);
+                SetStdHandle(STD_ERROR_HANDLE, con_out);
+            }
+            std::FILE* fp = std::freopen("CONOUT$", "w", stdout);
+            (void)fp;
+            fp = std::freopen("CONOUT$", "w", stderr);
+            (void)fp;
+        }
+        const HANDLE h_in = GetStdHandle(STD_INPUT_HANDLE);
+        const DWORD in_type = (h_in && h_in != INVALID_HANDLE_VALUE) ? GetFileType(h_in) : FILE_TYPE_UNKNOWN;
+        if (force_interactive_console || (in_type != FILE_TYPE_PIPE && in_type != FILE_TYPE_DISK)) {
+            HANDLE con_in = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                        nullptr, OPEN_EXISTING, 0, nullptr);
+            if (con_in != INVALID_HANDLE_VALUE) {
+                SetStdHandle(STD_INPUT_HANDLE, con_in);
+            }
+            std::FILE* fp = std::freopen("CONIN$", "r", stdin);
+            (void)fp;
+        }
+        std::ios::sync_with_stdio(true);
+        std::cout.clear();
+        std::cerr.clear();
+        std::cin.clear();
+        return allocated;
+    }
+#endif
+
+} // namespace
+
+#ifdef _WIN32
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
+    try {
+        int argc = 0;
+        LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        std::vector<std::string> utf8_args;
+        std::vector<char*> argv_ptrs;
+        if (wargv) {
+            utf8_args.reserve(static_cast<size_t>(argc));
+            argv_ptrs.reserve(static_cast<size_t>(argc));
+            for (int i = 0; i < argc; ++i) {
+                utf8_args.push_back(ocapps::gui::i18n::wide_to_utf8(wargv[i]));
+            }
+            for (auto& s : utf8_args) {
+                argv_ptrs.push_back(s.data());
+            }
+            LocalFree(wargv);
+        }
+
+        const ocapps::model::AppConfig ctx = ocapps::utils::initialize_config();
+        std::error_code ec;
+        fs::current_path(ctx.app_dir, ec);
+
+        const ocapps::cli::ParsedArgs args =
+            ocapps::cli::parse(static_cast<int>(argv_ptrs.size()), argv_ptrs.data());
+
+        if (args.cmd == ocapps::cli::Command::NONE && !args.tui) {
+            return ocapps::gui::run(hInstance, ctx, args, nCmdShow);
+        }
+
+        ensure_console_attached(args.tui);
+        if (args.cmd != ocapps::cli::Command::NONE) {
+            return ocapps::cli::execute(args, ctx);
+        }
+        return run_tui(args, ctx);
+    } catch (const std::exception& e) {
+        MessageBoxW(nullptr, ocapps::gui::i18n::utf8_to_wide(e.what()).c_str(), L"XP-Apps", MB_ICONERROR | MB_OK);
+        return 1;
+    }
+}
+#else
+int main(int argc, char* argv[]) {
+    try {
+        const ocapps::model::AppConfig ctx = ocapps::utils::initialize_config();
+        std::error_code ec;
+        fs::current_path(ctx.app_dir, ec);
+
+        const ocapps::cli::ParsedArgs args = ocapps::cli::parse(argc, argv);
+        if (args.cmd != ocapps::cli::Command::NONE) {
+            return ocapps::cli::execute(args, ctx);
+        }
+        return run_tui(args, ctx);
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << "\n";
         return 1;
     }
 }
+#endif
