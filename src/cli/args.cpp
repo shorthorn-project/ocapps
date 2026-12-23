@@ -59,6 +59,8 @@ namespace ocapps::cli {
                 parsed.skip_checksum = true;
             } else if (arg == "-q" || arg == "--silent" || arg == "--quiet") {
                 parsed.silent = true;
+            } else if (arg == "--interactive") {
+                parsed.silent = false;
             } else if (arg == "-y" || arg == "--yes") {
                 parsed.yes = true;
             } else if (arg == "--force") {
@@ -67,6 +69,10 @@ namespace ocapps::cli {
                 parsed.arch = model::parse_arch(argv[++i]);
             } else if (arg == "--insecure") {
                 parsed.insecure = true;
+            } else if (arg == "--tui") {
+                parsed.tui = true;
+            } else if (arg == "--tray") {
+                parsed.tray = true;
             }
         }
 
@@ -74,9 +80,11 @@ namespace ocapps::cli {
     }
 
     void print_help() {
-        std::cout << "ocapps - One-Core-API / Win2000+ Package Manager\n\n"
+        std::cout << "ocapps - Application manager for One-Core-API\n\n"
                   << "Usage:\n"
-                  << "  ocapps                         Launch interactive TUI\n"
+                  << "  ocapps                         Launch GUI (Windows) or TUI (Linux)\n"
+                  << "  ocapps --tui                   Launch interactive TUI\n"
+                  << "  ocapps --tray                  Start minimized in System Tray (Windows)\n"
                   << "  ocapps -i <pkg...> [options]   Install packages\n"
                   << "  ocapps -u <pkg...>             Uninstall packages\n"
                   << "  ocapps -d <pkg...> [options]   Download packages only\n"
@@ -88,7 +96,8 @@ namespace ocapps::cli {
                   << "  ocapps source list             List configured sources\n\n"
                   << "Options:\n"
                   << "  -y, --yes                      Skip install confirmation prompt\n"
-                  << "  -q, --silent, --quiet          Run installers silently where supported\n"
+                  << "  -q, --silent, --quiet          Run installers silently (default)\n"
+                  << "  --interactive                  Show installer UI instead of silent flags\n"
                   << "  --norestart                    Suppress reboot requests\n"
                   << "  -sd, --skip-deps               Skip dependency resolution\n"
                   << "  -sc, --skip-checksum           Skip SHA-256 verification\n"

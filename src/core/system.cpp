@@ -223,6 +223,45 @@ namespace ocapps::system {
         auto [oca_ok, oca_ver] = detect_oca_version();
         info.oca_installed = oca_ok;
         info.oca_version = std::move(oca_ver);
+#ifdef _WIN32
+        OSVERSIONINFOEXA osvi{};
+        osvi.dwOSVersionInfoSize = sizeof(osvi);
+        BOOL ok = GetVersionExA(reinterpret_cast<OSVERSIONINFOA*>(&osvi));
+        if (!ok) {
+            osvi.dwOSVersionInfoSize = sizeof(OSVERSIONINFOA);
+            ok = GetVersionExA(reinterpret_cast<OSVERSIONINFOA*>(&osvi));
+        }
+        if (ok) {
+            info.os_major = osvi.dwMajorVersion;
+            info.os_minor = osvi.dwMinorVersion;
+            info.os_build = osvi.dwBuildNumber;
+            std::string name;
+            if (info.os_major == 5 && info.os_minor == 0) {
+                name = "Windows 2000";
+            } else if (info.os_major == 5 && info.os_minor == 1) {
+                name = "Windows XP";
+            } else if (info.os_major == 5 && info.os_minor == 2) {
+                name = (osvi.wProductType == VER_NT_WORKSTATION && info.os_arch == model::Arch::X64)
+                    ? "Windows XP x64 Edition"
+                    : "Windows Server 2003";
+            } else if (info.os_major == 6 && info.os_minor == 0) {
+                name = (osvi.wProductType == VER_NT_WORKSTATION) ? "Windows Vista" : "Windows Server 2008";
+            } else if (info.os_major == 6 && info.os_minor == 1) {
+                name = "Windows 7";
+            } else {
+                name = "Windows NT " + std::to_string(info.os_major) + "." + std::to_string(info.os_minor);
+            }
+            if (osvi.szCSDVersion[0] != '\0') {
+                name += " ";
+                name += osvi.szCSDVersion;
+            }
+            info.os_name = std::move(name);
+        } else {
+            info.os_name = "Windows";
+        }
+#else
+        info.os_name = "Linux";
+#endif
         return info;
     }
 

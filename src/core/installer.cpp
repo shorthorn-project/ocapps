@@ -280,16 +280,40 @@ namespace ocapps::installer {
         std::error_code ec;
         std::filesystem::create_directories(dl_dir, ec);
 
+        auto is_cancelled = [&]() { return opts.cancel && opts.cancel->load(std::memory_order_relaxed); };
+        auto report = [&](Stage s, uint64_t done = 0, uint64_t total = 0) {
+            if (opts.on_progress) opts.on_progress(s, done, total);
+        };
+
+        if (is_cancelled()) {
+            res.cancelled = true;
+            res.error = "Cancelled";
+            return res;
+        }
+
         const std::filesystem::path payload = dl_dir / filename_from_url(pkg);
 
         if (is_http_url(pkg.url)) {
-            net::DownloadOptions dl_opts;
-            dl_opts.insecure = opts.insecure;
-            dl_opts.ca_override = opts.ca_override;
-            const auto dl = net::download_file(pkg.url, payload, dl_opts);
-            if (!dl.ok) {
-                res.error = "Download failed for " + pkg.id + ": " + dl.error;
-                return res;
+            const bool cached_ok = !opts.skip_checksum && !pkg.sha256.empty() && std::filesystem::exists(payload, ec) &&
+                net::sha256_file(payload) == pkg.sha256;
+            if (!cached_ok) {
+                report(Stage::Downloading, 0, 0);
+                net::DownloadOptions dl_opts;
+                dl_opts.insecure = opts.insecure;
+                dl_opts.resume = true;
+                dl_opts.ca_override = opts.ca_override;
+                dl_opts.cancel = opts.cancel;
+                if (opts.on_progress) {
+                    dl_opts.on_progress = [&](uint64_t done, uint64_t total) {
+                        opts.on_progress(Stage::Downloading, done, total);
+                    };
+                }
+                const auto dl = net::download_file(pkg.url, payload, dl_opts);
+                if (!dl.ok) {
+                    res.cancelled = dl.cancelled;
+                    res.error = dl.cancelled ? "Cancelled" : ("Download failed for " + pkg.id + ": " + dl.error);
+                    return res;
+                }
             }
         } else if (!pkg.url.empty() && std::filesystem::exists(pkg.url, ec)) {
             std::filesystem::copy_file(pkg.url, payload, std::filesystem::copy_options::overwrite_existing, ec);
@@ -302,14 +326,24 @@ namespace ocapps::installer {
             return res;
         }
 
+        if (is_cancelled()) {
+            res.cancelled = true;
+            res.error = "Cancelled";
+            return res;
+        }
+
         if (!opts.skip_checksum && !pkg.sha256.empty()) {
+            report(Stage::Verifying);
             const std::string actual = net::sha256_file(payload);
             if (actual != pkg.sha256) {
+                std::filesystem::remove(payload, ec);
+                std::filesystem::remove(payload.string() + ".part", ec);
                 res.error = "SHA-256 mismatch for " + pkg.id + " (expected " + pkg.sha256 + ", got " + actual + ")";
                 return res;
             }
         }
 
+        report(Stage::Inspecting);
         pe::InstallerType inst_type = pe::detect(payload);
         if (pkg.type == model::PackageType::Zip) inst_type = pe::InstallerType::ZIP;
         else if (pkg.type == model::PackageType::Msi) inst_type = pe::InstallerType::MSI;
@@ -324,10 +358,17 @@ namespace ocapps::installer {
                     std::string(model::cpu_to_string(sys.cpu_level)) + ")";
                 res.warnings.push_back(warn);
                 if (opts.on_cpu_warning && !opts.force && !opts.on_cpu_warning(warn)) {
+                    res.cancelled = true;
                     res.error = "Aborted due to CPU ISA warning";
                     return res;
                 }
             }
+        }
+
+        if (is_cancelled()) {
+            res.cancelled = true;
+            res.error = "Cancelled";
+            return res;
         }
 
         const auto uninstall_before = oca::snapshot_uninstall_keys();
@@ -345,6 +386,7 @@ namespace ocapps::installer {
         std::string uninstall_cmd;
 
         if (inst_type == pe::InstallerType::ZIP) {
+            report(Stage::Extracting);
             if (install_dir.empty()) {
 #ifdef _WIN32
                 install_dir = utils::expand_env_vars("%ProgramFiles%\\" + pkg.id);
@@ -358,6 +400,7 @@ namespace ocapps::installer {
                 return res;
             }
         } else {
+            report(Stage::Installing);
 #ifdef _WIN32
             const std::string args = opts.silent ? pe::get_silent_args(inst_type, pkg.options) : pkg.options;
             std::string cmd;
@@ -418,6 +461,7 @@ namespace ocapps::installer {
 
         model::InstalledApp record;
         record.id = pkg.id;
+        record.repo_id = pkg.repo_id;
         record.version = pkg.version;
         if (pkg.requires_sys.arch != model::Arch::Any) {
             record.arch = std::string(model::arch_to_string(pkg.requires_sys.arch));
@@ -425,6 +469,9 @@ namespace ocapps::installer {
         record.install_dir = install_dir.string();
         record.uninstall_cmd = uninstall_cmd;
 
+        if (!targets.empty() && (!pkg.oca.spoof.empty() || !pkg.oca.layers.empty() || pkg.oca.wined3d)) {
+            report(Stage::ApplyingOca);
+        }
         std::unordered_set<std::string> wined3d_dirs_done;
         for (const auto& target : targets) {
             if (!pkg.oca.spoof.empty()) {
@@ -459,7 +506,9 @@ namespace ocapps::installer {
             }
         }
 
+        report(Stage::SavingState);
         state_db.register_install(std::move(record));
+        report(Stage::Done);
         res.ok = true;
         return res;
     }

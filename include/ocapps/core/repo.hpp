@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,12 +14,17 @@ namespace ocapps::repo {
         bool force_update = false;
         bool insecure = false;
         std::filesystem::path ca_override;
+        std::filesystem::path base_dir;
+        long timeout_sec = 30;
+        const std::atomic<bool>* cancel = nullptr;
+        std::function<void(std::string_view repo_id, std::string_view item)> on_progress;
     };
 
     struct SyncStats {
         size_t repos_synced = 0;
         size_t categories_downloaded = 0;
         size_t categories_skipped = 0;
+        std::vector<std::string> errors;
     };
 
     std::vector<model::Source> load_sources_config(const std::filesystem::path& config_path);

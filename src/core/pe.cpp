@@ -30,55 +30,94 @@ namespace ocapps::pe {
             return ext;
         }
 
-        uint64_t find_pe_overlay_offset(std::ifstream& file) {
+        struct PeScanInfo {
+            uint64_t overlay_off = 0;
+            uint64_t rsrc_off = 0;
+            uint64_t rsrc_size = 0;
+            bool has_wixburn = false;
+        };
+
+        PeScanInfo parse_pe_scan_info(std::ifstream& file) {
+            PeScanInfo info;
             std::array<unsigned char, 64> dos{};
             file.seekg(0, std::ios::beg);
             file.read(reinterpret_cast<char*>(dos.data()), static_cast<std::streamsize>(dos.size()));
             if (file.gcount() < 64 || dos[0] != 'M' || dos[1] != 'Z') {
-                return 0;
+                return info;
             }
             const uint32_t pe_off = read_u32(dos.data() + 60);
             if (pe_off > 16u * 1024u * 1024u) {
-                return 0;
+                return info;
             }
 
             std::array<unsigned char, 24> pe_hdr{};
             file.seekg(static_cast<std::streamoff>(pe_off), std::ios::beg);
             file.read(reinterpret_cast<char*>(pe_hdr.data()), static_cast<std::streamsize>(pe_hdr.size()));
             if (file.gcount() < 24 || std::memcmp(pe_hdr.data(), "PE\0\0", 4) != 0) {
-                return 0;
+                return info;
             }
 
             const uint16_t num_sections = read_u16(pe_hdr.data() + 6);
             const uint16_t opt_hdr_size = read_u16(pe_hdr.data() + 20);
             const uint64_t sec_table_off = static_cast<uint64_t>(pe_off) + 24u + opt_hdr_size;
 
-            uint64_t max_end = 0;
             std::array<unsigned char, 40> sec{};
             file.seekg(static_cast<std::streamoff>(sec_table_off), std::ios::beg);
             for (uint16_t i = 0; i < num_sections && i < 96; ++i) {
                 file.read(reinterpret_cast<char*>(sec.data()), static_cast<std::streamsize>(sec.size()));
                 if (file.gcount() < 40) break;
+                size_t name_len = 0;
+                while (name_len < 8 && sec[name_len] != 0) ++name_len;
+                const std::string_view name(reinterpret_cast<const char*>(sec.data()), name_len);
                 const uint32_t raw_size = read_u32(sec.data() + 16);
                 const uint32_t raw_ptr = read_u32(sec.data() + 20);
+                if (name == ".wixburn") {
+                    info.has_wixburn = true;
+                } else if (name == ".rsrc" && raw_size > 0) {
+                    info.rsrc_off = raw_ptr;
+                    info.rsrc_size = raw_size;
+                }
                 if (raw_size > 0) {
-                    max_end = std::max(max_end, static_cast<uint64_t>(raw_ptr) + raw_size);
+                    info.overlay_off = std::max(info.overlay_off, static_cast<uint64_t>(raw_ptr) + raw_size);
                 }
             }
-            return max_end;
+            return info;
         }
 
-        InstallerType scan_window_for_markers(std::ifstream& file, uint64_t start_off, uint64_t max_bytes) {
+        bool has_marker(std::string_view buf, std::string_view needle) {
+            if (buf.find(needle) != std::string_view::npos) {
+                return true;
+            }
+            if (needle.size() <= 32) {
+                char u16[64];
+                for (size_t i = 0; i < needle.size(); ++i) {
+                    u16[i * 2] = needle[i];
+                    u16[i * 2 + 1] = '\0';
+                }
+                return buf.find(std::string_view(u16, needle.size() * 2)) != std::string_view::npos;
+            }
+            return false;
+        }
+
+        struct ScanHits {
+            InstallerType strong = InstallerType::UNKNOWN;
+            bool has_7zip_brand = false;
+            bool has_7z_sfx_cfg = false;
+            bool has_7z_magic = false;
+        };
+
+        void scan_window_for_markers(std::ifstream& file, uint64_t start_off, uint64_t max_bytes, ScanHits& hits) {
             constexpr size_t kChunk = 65536;
-            constexpr size_t kOverlap = 32;
+            constexpr size_t kOverlap = 64;
             std::vector<char> buf(kChunk + kOverlap);
 
             file.clear();
             file.seekg(static_cast<std::streamoff>(start_off), std::ios::beg);
             if (!file.good()) {
-                return InstallerType::UNKNOWN;
+                return;
             }
 
+            static constexpr char k7zMagic[6] = {'7', 'z', '\xBC', '\xAF', '\x27', '\x1C'};
             size_t carry = 0;
             uint64_t remaining = max_bytes;
             while (remaining > 0) {
@@ -91,13 +130,44 @@ namespace ocapps::pe {
 
                 const size_t total = carry + got;
                 const std::string_view view(buf.data(), total);
-                if (view.find("Inno Setup") != std::string_view::npos ||
-                    view.find("InnoSetup") != std::string_view::npos) {
-                    return InstallerType::INNO;
+
+                if (hits.strong == InstallerType::UNKNOWN) {
+                    if (has_marker(view, "WixBurn") || has_marker(view, "BurnStub")) {
+                        hits.strong = InstallerType::WIX_BURN;
+                        return;
+                    }
+                    if (has_marker(view, "Inno Setup") || has_marker(view, "InnoSetup") ||
+                        has_marker(view, "JR.Inno.Setup")) {
+                        hits.strong = InstallerType::INNO;
+                        return;
+                    }
+                    if (has_marker(view, "NullsoftInst") || has_marker(view, "Nullsoft.NSIS") ||
+                        has_marker(view, "Nullsoft Install System")) {
+                        hits.strong = InstallerType::NSIS;
+                        return;
+                    }
+                    if (has_marker(view, "InstallShield")) {
+                        hits.strong = InstallerType::INSTALLSHIELD;
+                        return;
+                    }
+                    if (has_marker(view, "wextract") || has_marker(view, "IExpress")) {
+                        hits.strong = InstallerType::IEXPRESS;
+                        return;
+                    }
+                    if (has_marker(view, "Squirrel.Windows") || has_marker(view, "SquirrelSetup")) {
+                        hits.strong = InstallerType::SQUIRREL;
+                        return;
+                    }
                 }
-                if (view.find("NullsoftInst") != std::string_view::npos ||
-                    view.find("Nullsoft.NSIS") != std::string_view::npos) {
-                    return InstallerType::NSIS;
+
+                if (!hits.has_7zip_brand && (has_marker(view, "7-Zip") || has_marker(view, "7zSetup"))) {
+                    hits.has_7zip_brand = true;
+                }
+                if (!hits.has_7z_sfx_cfg && view.find(";!@Install@!UTF-8!") != std::string_view::npos) {
+                    hits.has_7z_sfx_cfg = true;
+                }
+                if (!hits.has_7z_magic && view.find(std::string_view(k7zMagic, sizeof(k7zMagic))) != std::string_view::npos) {
+                    hits.has_7z_magic = true;
                 }
 
                 remaining -= got;
@@ -107,7 +177,6 @@ namespace ocapps::pe {
                 carry = std::min(kOverlap, total);
                 std::memmove(buf.data(), buf.data() + total - carry, carry);
             }
-            return InstallerType::UNKNOWN;
         }
 
         struct ZipReaderGuard {
@@ -127,6 +196,12 @@ namespace ocapps::pe {
         case InstallerType::MSI: return "msi";
         case InstallerType::INNO: return "inno";
         case InstallerType::NSIS: return "nsis";
+        case InstallerType::WIX_BURN: return "wix_burn";
+        case InstallerType::SEVENZIP_INSTALLER: return "7zip";
+        case InstallerType::SEVENZIP_SFX: return "7z_sfx";
+        case InstallerType::INSTALLSHIELD: return "installshield";
+        case InstallerType::IEXPRESS: return "iexpress";
+        case InstallerType::SQUIRREL: return "squirrel";
         case InstallerType::ZIP: return "zip";
         case InstallerType::UNKNOWN:
         default: return "unknown";
@@ -170,16 +245,28 @@ namespace ocapps::pe {
             return InstallerType::UNKNOWN;
         }
 
-        if (const auto hit = scan_window_for_markers(ifs, 0, 512u * 1024u); hit != InstallerType::UNKNOWN) {
-            return hit;
+        const PeScanInfo pe_info = parse_pe_scan_info(ifs);
+        if (pe_info.has_wixburn) {
+            return InstallerType::WIX_BURN;
         }
-        const uint64_t overlay = find_pe_overlay_offset(ifs);
-        if (overlay > 0) {
-            const uint64_t start = (overlay > 4096) ? (overlay - 4096) : 0;
-            if (const auto hit = scan_window_for_markers(ifs, start, 512u * 1024u); hit != InstallerType::UNKNOWN) {
-                return hit;
-            }
+
+        ScanHits hits;
+        if (pe_info.rsrc_size > 0) {
+            scan_window_for_markers(ifs, pe_info.rsrc_off, std::min<uint64_t>(pe_info.rsrc_size, 512u * 1024u), hits);
+            if (hits.strong != InstallerType::UNKNOWN) return hits.strong;
         }
+        scan_window_for_markers(ifs, 0, 256u * 1024u, hits);
+        if (hits.strong != InstallerType::UNKNOWN) return hits.strong;
+
+        if (pe_info.overlay_off > 0) {
+            const uint64_t start = (pe_info.overlay_off > 4096) ? (pe_info.overlay_off - 4096) : 0;
+            scan_window_for_markers(ifs, start, 256u * 1024u, hits);
+            if (hits.strong != InstallerType::UNKNOWN) return hits.strong;
+        }
+
+        if (hits.has_7z_sfx_cfg) return InstallerType::SEVENZIP_SFX;
+        if (hits.has_7z_magic && hits.has_7zip_brand) return InstallerType::SEVENZIP_INSTALLER;
+        if (hits.has_7z_magic) return InstallerType::SEVENZIP_SFX;
         return InstallerType::UNKNOWN;
     }
 
@@ -191,6 +278,12 @@ namespace ocapps::pe {
         case InstallerType::MSI: return "/qn /norestart";
         case InstallerType::INNO: return "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
         case InstallerType::NSIS: return "/S";
+        case InstallerType::WIX_BURN: return "/install /quiet /norestart";
+        case InstallerType::SEVENZIP_INSTALLER: return "/S";
+        case InstallerType::SEVENZIP_SFX: return "-y";
+        case InstallerType::INSTALLSHIELD: return "/s";
+        case InstallerType::IEXPRESS: return "/Q";
+        case InstallerType::SQUIRREL: return "--silent";
         default: return "";
         }
     }

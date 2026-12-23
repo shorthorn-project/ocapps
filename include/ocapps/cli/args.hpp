@@ -28,10 +28,12 @@ namespace ocapps::cli {
         bool norestart = false;
         bool skip_deps = false;
         bool skip_checksum = false;
-        bool silent = false;
+        bool silent = true;
         bool yes = false;
         bool force = false;
         bool insecure = false;
+        bool tui = false;
+        bool tray = false;
     };
 
     ParsedArgs parse(int argc, char* argv[]);

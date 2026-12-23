@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <iostream>
+#include "ocapps/cli/progress.hpp"
 #include "ocapps/core/db.hpp"
 #include "ocapps/core/installer.hpp"
 #include "ocapps/core/net.hpp"
@@ -20,6 +21,7 @@ namespace ocapps::cli {
             opts.force_update = force_update;
             opts.insecure = args.insecure;
             opts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
+            opts.base_dir = ctx.app_dir;
             return opts;
         }
 
@@ -31,6 +33,9 @@ namespace ocapps::cli {
             }
             repo::SyncStats stats;
             const auto repos = repo::load_cache(ctx.cache_dir, sources, make_sync_opts(args, ctx, true), &stats);
+            for (const auto& err : stats.errors) {
+                std::cerr << "[repo] " << err << "\n";
+            }
             std::cout << "Synced " << repos.size() << " repo(s): " << stats.categories_downloaded
                       << " category file(s) updated, " << stats.categories_skipped << " unchanged.\n";
             return 0;
@@ -204,12 +209,16 @@ namespace ocapps::cli {
                 }
                 const model::Package& pkg = resolved.effective;
                 const std::filesystem::path dest = ctx.app_dir / (pkg.id + ".download");
+                ConsoleProgress progress;
                 net::DownloadOptions dl_opts;
                 dl_opts.insecure = args.insecure;
+                dl_opts.resume = true;
                 dl_opts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
+                dl_opts.on_progress = [&](uint64_t done, uint64_t total) { progress.on_download(done, total); };
 
                 std::cout << "Downloading " << pkg.name << " from " << pkg.url << "...\n";
                 const auto res = net::download_file(pkg.url, dest, dl_opts);
+                progress.finish();
                 if (!res.ok) {
                     std::cerr << "Download failed: " << res.error << "\n";
                     return 1;
@@ -306,7 +315,7 @@ namespace ocapps::cli {
             const auto queue = plan.ordered_queue(!args.skip_deps, include_optional);
             installer::InstallOptions iopts;
             iopts.skip_checksum = args.skip_checksum;
-            iopts.silent = args.silent || true;
+            iopts.silent = args.silent;
             iopts.norestart = args.norestart;
             iopts.force = args.force;
             iopts.insecure = args.insecure;
@@ -326,7 +335,12 @@ namespace ocapps::cli {
                 const auto& pkg = queue[i];
                 std::cout << "[" << (i + 1) << "/" << queue.size() << "] Installing " << pkg.name << " (" << pkg.version
                           << ")...\n";
+                ConsoleProgress progress;
+                iopts.on_progress = [&](installer::Stage st, uint64_t done, uint64_t total) {
+                    progress.on_stage(st, done, total);
+                };
                 const auto res = installer::install_package(pkg, state_db, sys, iopts);
+                progress.finish();
                 for (const auto& w : res.warnings) {
                     std::cerr << "  Warning: " << w << "\n";
                 }

@@ -8,11 +8,17 @@ namespace ocapps::db {
 
     void StateDB::load() {
         cache_.clear();
+        last_error_.clear();
         if (!std::filesystem::exists(db_path_)) {
             return;
         }
-        for (auto& app : parser::parse_state_db_file(db_path_)) {
-            cache_[app.id] = std::move(app);
+        try {
+            for (auto& app : parser::parse_state_db_file(db_path_)) {
+                cache_[app.id] = std::move(app);
+            }
+        } catch (const std::exception& e) {
+            cache_.clear();
+            last_error_ = e.what();
         }
     }
 

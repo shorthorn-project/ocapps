@@ -223,7 +223,7 @@ if(OCAPPS_ENABLE_ISA_SCAN)
     target_compile_definitions(ocapps_platform PUBLIC OCAPPS_ENABLE_ISA_SCAN=1)
 endif()
 if(WIN32)
-    target_link_libraries(ocapps_platform PUBLIC ws2_32 advapi32 crypt32)
+    target_link_libraries(ocapps_platform PUBLIC ws2_32 advapi32 crypt32 shell32)
 endif()
 
 add_library(ocapps_core STATIC
@@ -236,26 +236,60 @@ add_library(ocapps_core STATIC
     src/core/search.cpp
     src/core/system.cpp
     src/core/oca.cpp
+    src/core/oca_releases.cpp
     src/core/pe.cpp
     src/core/inspect.cpp
     src/core/installer.cpp
-    src/cli/args.cpp
-    src/cli/commands.cpp
 )
 target_link_libraries(ocapps_core PUBLIC ocapps_platform)
 if(NOT MSVC)
     target_compile_options(ocapps_core PRIVATE -Wall -Wextra)
 endif()
 
-add_executable(ocapps
+set(OCAPPS_SOURCES
     src/main.cpp
+    src/cli/args.cpp
+    src/cli/commands.cpp
     src/tui/views.cpp
     src/tui/watchdog.cpp
 )
-target_link_libraries(ocapps PRIVATE
-    ocapps_core
-    rebuildTUI::rebuildTUI
-)
+if(WIN32)
+    set(OCAPPS_GUI_SOURCES
+        src/gui/i18n.cpp
+        src/gui/settings.cpp
+        src/gui/markdown.cpp
+        src/gui/tray.cpp
+        src/gui/app.cpp
+        src/gui/tab_catalog.cpp
+        src/gui/tab_installed.cpp
+        src/gui/tab_oca.cpp
+        src/gui/tab_repos.cpp
+        src/gui/tab_settings.cpp
+        src/gui/install_dialog.cpp
+        src/gui/oca_dialog.cpp
+    )
+    set_source_files_properties(${OCAPPS_GUI_SOURCES} PROPERTIES COMPILE_DEFINITIONS "UNICODE;_UNICODE")
+    list(APPEND OCAPPS_SOURCES ${OCAPPS_GUI_SOURCES} resources/ocapps.rc)
+    if(NOT MSVC)
+        set_source_files_properties(resources/ocapps.rc PROPERTIES COMPILE_FLAGS "-c 65001")
+    endif()
+    add_executable(ocapps WIN32 ${OCAPPS_SOURCES})
+    target_link_libraries(ocapps PRIVATE
+        ocapps_core
+        rebuildTUI::rebuildTUI
+        comctl32
+        gdi32
+        shell32
+        user32
+        ole32
+    )
+else()
+    add_executable(ocapps ${OCAPPS_SOURCES})
+    target_link_libraries(ocapps PRIVATE
+        ocapps_core
+        rebuildTUI::rebuildTUI
+    )
+endif()
 if(NOT MSVC)
     target_compile_options(ocapps PRIVATE -Wall -Wextra)
 endif()
