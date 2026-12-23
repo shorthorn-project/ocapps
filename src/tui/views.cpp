@@ -60,7 +60,7 @@ namespace ocapps::tui {
                     }
 
                     ::tui::SelectableItem item(std::move(label), std::move(desc));
-                    item.key = pkg.id;
+                    item.key = repo.id + "/" + pkg.id;
                     item.selected = false;
                     builder.add_item(item);
                 }

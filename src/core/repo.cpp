@@ -298,10 +298,19 @@ namespace ocapps::repo {
     }
 
     const model::Package* find_package(const std::vector<model::Repository>& repos, std::string_view pkg_id) {
+        std::string_view repo_filter;
+        std::string_view id_part = pkg_id;
+        if (const size_t slash = pkg_id.find('/'); slash != std::string_view::npos) {
+            repo_filter = pkg_id.substr(0, slash);
+            id_part = pkg_id.substr(slash + 1);
+        }
         for (const auto& r : repos) {
+            if (!repo_filter.empty() && r.id != repo_filter) {
+                continue;
+            }
             for (const auto& cat : r.categories) {
                 for (const auto& pkg : cat.packages) {
-                    if (pkg.id == pkg_id) {
+                    if (pkg.id == id_part) {
                         return &pkg;
                     }
                 }
