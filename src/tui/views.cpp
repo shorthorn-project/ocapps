@@ -5,7 +5,8 @@
 namespace ocapps::tui {
 
     std::vector<::tui::Section> to_tui_sections(const std::vector<model::Repository>& repos,
-                                                const db::StateDB& state_db, const system::SystemInfo& sys) {
+                                                const db::StateDB& state_db, const system::SystemInfo& sys,
+                                                model::Arch preferred_arch) {
         std::vector<::tui::Section> tui_sections;
 
         for (const auto& repo : repos) {
@@ -20,23 +21,34 @@ namespace ocapps::tui {
                 }
 
                 for (const auto& pkg : cat.packages) {
-                    std::string label = pkg.name;
-                    if (!pkg.version.empty()) {
-                        label += " v" + pkg.version;
+                    const auto resolved = system::resolve_package(pkg, sys, preferred_arch);
+                    const auto compat = system::check_compatibility(pkg, sys, preferred_arch);
+                    const model::Package& eff = resolved.effective;
+
+                    std::string label = eff.name;
+                    if (!eff.version.empty()) {
+                        label += " v" + eff.version;
+                    }
+                    if (pkg.has_arch_variants() && resolved.available && resolved.selected_arch != model::Arch::Any) {
+                        label += " [" + std::string(model::arch_to_string(resolved.selected_arch)) + "]";
                     }
                     if (state_db.is_installed(pkg.id)) {
                         label += " [installed]";
                     }
-                    const auto compat = system::check_compatibility(pkg, sys);
                     if (!compat.compatible && !compat.reasons.empty()) {
                         label += " [! incompat]";
                     }
 
-                    std::string desc = pkg.description;
-                    if (!pkg.oca.spoof.empty()) {
+                    std::string desc = eff.description;
+                    if (resolved.fallback_used && !resolved.reason.empty()) {
                         if (!desc.empty()) desc += " | ";
-                        desc += "OCA: " + pkg.oca.spoof;
-                        if (pkg.oca.wined3d) desc += " + WineD3D";
+                        desc += "Arch: " + std::string(model::arch_to_string(resolved.selected_arch)) + " (" +
+                            resolved.reason + ")";
+                    }
+                    if (!eff.oca.spoof.empty()) {
+                        if (!desc.empty()) desc += " | ";
+                        desc += "OCA: " + eff.oca.spoof;
+                        if (eff.oca.wined3d) desc += " + WineD3D";
                     }
                     if (!compat.compatible && !compat.reasons.empty()) {
                         if (!desc.empty()) desc += "\n";

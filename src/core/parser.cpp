@@ -136,6 +136,51 @@ namespace ocapps::parser {
             return format_str_array(raw);
         }
 
+        model::PackageVariant parse_variant(const toml_datum_t& vtab) {
+            model::PackageVariant v;
+            v.url = get_str(vtab, "url");
+            v.sha256 = get_str(vtab, "sha256");
+            if (v.sha256.empty()) {
+                v.sha256 = get_str(vtab, "checksum");
+            }
+            v.options = get_str(vtab, "options");
+            v.install_dir = get_str(vtab, "install_dir");
+            v.detect_reg = get_str(vtab, "detect_reg");
+            v.detect_file = get_str(vtab, "detect_file");
+            v.type = model::parse_package_type(get_str(vtab, "type", "auto"));
+            v.min_cpu = model::parse_cpu(get_str(vtab, "min_cpu", "auto"));
+            for (const auto& raw_dep : get_str_array(vtab, "deps")) {
+                auto spec = version::parse_dep_spec(raw_dep);
+                if (!spec.id.empty()) v.deps.push_back(std::move(spec));
+            }
+            for (const auto& raw_opt : get_str_array(vtab, "optional_deps")) {
+                auto spec = version::parse_dep_spec(raw_opt);
+                if (!spec.id.empty()) v.optional_deps.push_back(std::move(spec));
+            }
+            v.oca_targets = get_str_array(vtab, "targets");
+            return v;
+        }
+
+        void serialize_variant(std::string& out, const std::string& pkey, std::string_view arch_name,
+                               const model::PackageVariant& v) {
+            out += "\n[pkg." + pkey + ".arch." + std::string(arch_name) + "]\n";
+            if (!v.url.empty()) out += "url = " + escape_string(v.url) + "\n";
+            if (!v.sha256.empty()) out += "sha256 = " + escape_string(v.sha256) + "\n";
+            if (v.type != model::PackageType::Auto) {
+                out += "type = " + escape_string(model::package_type_to_string(v.type)) + "\n";
+            }
+            if (!v.options.empty()) out += "options = " + escape_string(v.options) + "\n";
+            if (!v.install_dir.empty()) out += "install_dir = " + escape_string(v.install_dir) + "\n";
+            if (!v.detect_reg.empty()) out += "detect_reg = " + escape_string(v.detect_reg) + "\n";
+            if (!v.detect_file.empty()) out += "detect_file = " + escape_string(v.detect_file) + "\n";
+            if (v.min_cpu != model::CpuLevel::Auto) {
+                out += "min_cpu = " + escape_string(model::cpu_to_string(v.min_cpu)) + "\n";
+            }
+            if (!v.deps.empty()) out += "deps = " + format_dep_array(v.deps) + "\n";
+            if (!v.optional_deps.empty()) out += "optional_deps = " + format_dep_array(v.optional_deps) + "\n";
+            if (!v.oca_targets.empty()) out += "targets = " + format_str_array(v.oca_targets) + "\n";
+        }
+
     } // namespace
 
     std::vector<model::Source> parse_sources_str(std::string_view toml_text, std::string_view source_name) {
@@ -265,6 +310,18 @@ namespace ocapps::parser {
                 pkg.oca.targets = get_str_array(oca, "targets");
             }
 
+            toml_datum_t arch_tab = toml_get(ptab, "arch");
+            if (arch_tab.type == TOML_TABLE) {
+                toml_datum_t v86 = toml_get(arch_tab, "x86");
+                if (v86.type == TOML_TABLE) {
+                    pkg.arch_x86 = parse_variant(v86);
+                }
+                toml_datum_t v64 = toml_get(arch_tab, "x64");
+                if (v64.type == TOML_TABLE) {
+                    pkg.arch_x64 = parse_variant(v64);
+                }
+            }
+
             cat.packages.push_back(std::move(pkg));
         }
         return cat;
@@ -287,6 +344,7 @@ namespace ocapps::parser {
             model::InstalledApp app;
             app.id = std::string(tab.u.tab.key[i], static_cast<size_t>(tab.u.tab.len[i]));
             app.version = get_str(atab, "version");
+            app.arch = get_str(atab, "arch");
             app.install_dir = get_str(atab, "install_dir");
             app.uninstall_cmd = get_str(atab, "uninstall_cmd");
             app.oca_targets = get_str_array(atab, "oca_targets");
@@ -396,6 +454,9 @@ namespace ocapps::parser {
                 if (!pkg.oca.layers.empty()) out += "layers = " + format_str_array(pkg.oca.layers) + "\n";
                 if (!pkg.oca.targets.empty()) out += "targets = " + format_str_array(pkg.oca.targets) + "\n";
             }
+
+            if (pkg.arch_x64) serialize_variant(out, pkey, "x64", *pkg.arch_x64);
+            if (pkg.arch_x86) serialize_variant(out, pkey, "x86", *pkg.arch_x86);
         }
         return out;
     }
@@ -406,6 +467,7 @@ namespace ocapps::parser {
             if (!out.empty()) out.push_back('\n');
             out += "[installed." + format_key(app.id) + "]\n";
             out += "version = " + escape_string(app.version) + "\n";
+            if (!app.arch.empty()) out += "arch = " + escape_string(app.arch) + "\n";
             if (!app.install_dir.empty()) out += "install_dir = " + escape_string(app.install_dir) + "\n";
             if (!app.uninstall_cmd.empty()) out += "uninstall_cmd = " + escape_string(app.uninstall_cmd) + "\n";
             if (!app.oca_targets.empty()) out += "oca_targets = " + format_str_array(app.oca_targets) + "\n";

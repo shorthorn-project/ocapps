@@ -21,6 +21,14 @@ namespace ocapps::system {
         std::vector<std::string> reasons;
     };
 
+    struct ResolvedPackage {
+        model::Package effective;
+        model::Arch selected_arch = model::Arch::Any;
+        bool available = true;
+        bool fallback_used = false;
+        std::string reason;
+    };
+
     model::CpuLevel detect_cpu_level();
     model::Arch detect_os_arch();
     std::pair<bool, std::string> detect_oca_version();
@@ -28,6 +36,10 @@ namespace ocapps::system {
 
     std::optional<std::string> detect_runtime_installed(const model::Package& pkg);
 
-    CompatCheck check_compatibility(const model::Package& pkg, const SystemInfo& sys);
+    ResolvedPackage resolve_package(const model::Package& pkg, const SystemInfo& sys,
+                                    model::Arch preferred_arch = model::Arch::Any);
+
+    CompatCheck check_compatibility(const model::Package& pkg, const SystemInfo& sys,
+                                    model::Arch preferred_arch = model::Arch::Any);
 
 } // namespace ocapps::system

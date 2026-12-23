@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
 
         ocapps::db::StateDB state_db(ctx.db_path);
         const ocapps::system::SystemInfo sys = ocapps::system::probe_system();
-        auto sections = ocapps::tui::to_tui_sections(active_repos, state_db, sys);
+        auto sections = ocapps::tui::to_tui_sections(active_repos, state_db, sys, args.arch);
 
         ocapps::tui::Watchdog watchdog(ctx.config_path);
         std::unique_ptr<::tui::NavigationTUI> tui_interface;
@@ -108,7 +108,7 @@ int main(int argc, char* argv[]) {
                         }
                         active_query = *query;
                         const auto filtered = filter_repos(active_repos, active_query);
-                        auto new_sections = ocapps::tui::to_tui_sections(filtered, state_db, sys);
+                        auto new_sections = ocapps::tui::to_tui_sections(filtered, state_db, sys, args.arch);
                         tui_interface->clear_all_selections();
                         tui_interface->clear_sections();
                         tui_interface->add_sections(std::move(new_sections));
@@ -124,7 +124,7 @@ int main(int argc, char* argv[]) {
                         upd_opts.force_update = true;
                         active_repos = ocapps::repo::load_cache(ctx.cache_dir, sources, upd_opts);
                         const auto filtered = filter_repos(active_repos, active_query);
-                        auto new_sections = ocapps::tui::to_tui_sections(filtered, state_db, sys);
+                        auto new_sections = ocapps::tui::to_tui_sections(filtered, state_db, sys, args.arch);
                         tui_interface->clear_all_selections();
                         tui_interface->clear_sections();
                         tui_interface->add_sections(std::move(new_sections));
@@ -151,8 +151,8 @@ int main(int argc, char* argv[]) {
             return 0;
         }
 
-        const auto plan =
-            ocapps::installer::build_install_plan(selected_pkgs, active_repos, state_db, sys, args.skip_deps, args.force);
+        const auto plan = ocapps::installer::build_install_plan(selected_pkgs, active_repos, state_db, sys,
+                                                                args.skip_deps, args.force, {}, args.arch);
 
         if (!plan.errors.empty()) {
             std::cerr << "Cannot proceed due to compatibility/dependency errors:\n";
@@ -167,21 +167,29 @@ int main(int argc, char* argv[]) {
             return 0;
         }
 
+        auto fmt_item = [](const ocapps::model::Package& p) {
+            std::string s = p.name + " (" + p.version + ")";
+            if (p.requires_sys.arch != ocapps::model::Arch::Any) {
+                s += " [" + std::string(ocapps::model::arch_to_string(p.requires_sys.arch)) + "]";
+            }
+            return s;
+        };
+
         std::vector<std::string> lines;
         lines.push_back("Selected packages:");
         for (const auto& p : plan.requested) {
-            lines.push_back("  + " + p.name + " (" + p.version + ")");
+            lines.push_back("  + " + fmt_item(p));
         }
         if (!plan.required_deps.empty()) {
             lines.push_back("Required dependencies:");
             for (const auto& p : plan.required_deps) {
-                lines.push_back("  + " + p.name + " (" + p.version + ")");
+                lines.push_back("  + " + fmt_item(p));
             }
         }
         if (!plan.optional_deps.empty()) {
             lines.push_back("Optional dependencies:");
             for (const auto& p : plan.optional_deps) {
-                lines.push_back("  ? " + p.name + " (" + p.version + ")");
+                lines.push_back("  ? " + fmt_item(p));
             }
         }
         for (const auto& s : plan.skipped_detected) {
@@ -212,18 +220,18 @@ int main(int argc, char* argv[]) {
 
         std::cout << "Selected packages:\n";
         for (const auto& p : plan.requested) {
-            std::cout << "  + " << p.name << " (" << p.version << ")\n";
+            std::cout << "  + " << fmt_item(p) << "\n";
         }
         if (include_deps && !plan.required_deps.empty()) {
             std::cout << "Required dependencies:\n";
             for (const auto& p : plan.required_deps) {
-                std::cout << "  + " << p.name << " (" << p.version << ")\n";
+                std::cout << "  + " << fmt_item(p) << "\n";
             }
         }
         if (include_optional && !plan.optional_deps.empty()) {
             std::cout << "Optional dependencies:\n";
             for (const auto& p : plan.optional_deps) {
-                std::cout << "  + " << p.name << " (" << p.version << ")\n";
+                std::cout << "  + " << fmt_item(p) << "\n";
             }
         }
         std::cout << "\n";

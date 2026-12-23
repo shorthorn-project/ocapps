@@ -116,45 +116,63 @@ namespace ocapps::cli {
 
             db::StateDB state_db(ctx.db_path);
             const auto sys = system::probe_system();
-            const auto compat = system::check_compatibility(*pkg, sys);
+            const auto resolved = system::resolve_package(*pkg, sys, args.arch);
+            const auto compat = system::check_compatibility(*pkg, sys, args.arch);
+            const model::Package& eff = resolved.effective;
 
-            std::cout << "ID:          " << pkg->id << "\n"
-                      << "Name:        " << pkg->name << "\n"
-                      << "Version:     " << pkg->version << "\n"
-                      << "Repo:        " << pkg->repo_id << "\n"
-                      << "Type:        " << model::package_type_to_string(pkg->type) << "\n"
-                      << "URL:         " << pkg->url << "\n";
-            if (!pkg->description.empty()) std::cout << "Description: " << pkg->description << "\n";
-            if (!pkg->sha256.empty()) std::cout << "SHA-256:     " << pkg->sha256 << "\n";
-            if (!pkg->deps.empty()) {
+            std::cout << "ID:          " << eff.id << "\n"
+                      << "Name:        " << eff.name << "\n"
+                      << "Version:     " << eff.version << "\n"
+                      << "Repo:        " << eff.repo_id << "\n"
+                      << "Type:        " << model::package_type_to_string(eff.type) << "\n";
+            if (pkg->has_arch_variants()) {
+                std::cout << "Arches:      ";
+                if (pkg->arch_x64) std::cout << "x64";
+                if (pkg->arch_x64 && pkg->arch_x86) std::cout << ", ";
+                if (pkg->arch_x86) std::cout << "x86";
+                if (resolved.available && resolved.selected_arch != model::Arch::Any) {
+                    std::cout << " (selected: " << model::arch_to_string(resolved.selected_arch);
+                    if (resolved.fallback_used) std::cout << ", fallback: " << resolved.reason;
+                    std::cout << ")";
+                }
+                std::cout << "\n";
+            } else if (eff.requires_sys.arch != model::Arch::Any) {
+                std::cout << "Arch:        " << model::arch_to_string(eff.requires_sys.arch) << "\n";
+            }
+            if (!eff.url.empty()) std::cout << "URL:         " << eff.url << "\n";
+            if (!eff.description.empty()) std::cout << "Description: " << eff.description << "\n";
+            if (!eff.sha256.empty()) std::cout << "SHA-256:     " << eff.sha256 << "\n";
+            if (!eff.deps.empty()) {
                 std::cout << "Deps:        ";
-                for (size_t i = 0; i < pkg->deps.size(); ++i) {
+                for (size_t i = 0; i < eff.deps.size(); ++i) {
                     if (i > 0) std::cout << ", ";
-                    std::cout << version::format_dep_spec(pkg->deps[i]);
+                    std::cout << version::format_dep_spec(eff.deps[i]);
                 }
                 std::cout << "\n";
             }
-            if (!pkg->optional_deps.empty()) {
+            if (!eff.optional_deps.empty()) {
                 std::cout << "Optional:    ";
-                for (size_t i = 0; i < pkg->optional_deps.size(); ++i) {
+                for (size_t i = 0; i < eff.optional_deps.size(); ++i) {
                     if (i > 0) std::cout << ", ";
-                    std::cout << version::format_dep_spec(pkg->optional_deps[i]);
+                    std::cout << version::format_dep_spec(eff.optional_deps[i]);
                 }
                 std::cout << "\n";
             }
-            if (!pkg->requires_sys.min_oca.empty()) std::cout << "Min OCA:     " << pkg->requires_sys.min_oca << "\n";
-            if (pkg->requires_sys.min_cpu != model::CpuLevel::Auto) {
-                std::cout << "Min CPU:     " << model::cpu_to_string(pkg->requires_sys.min_cpu) << "\n";
+            if (!eff.requires_sys.min_oca.empty()) std::cout << "Min OCA:     " << eff.requires_sys.min_oca << "\n";
+            if (eff.requires_sys.min_cpu != model::CpuLevel::Auto) {
+                std::cout << "Min CPU:     " << model::cpu_to_string(eff.requires_sys.min_cpu) << "\n";
             }
-            if (pkg->requires_sys.arch != model::Arch::Any) {
-                std::cout << "Arch:        " << model::arch_to_string(pkg->requires_sys.arch) << "\n";
+            if (!eff.oca.spoof.empty()) {
+                std::cout << "OCA Spoof:   " << oca::resolve_spoof_version(eff.oca.spoof) << "\n";
             }
-            if (!pkg->oca.spoof.empty()) {
-                std::cout << "OCA Spoof:   " << oca::resolve_spoof_version(pkg->oca.spoof) << "\n";
+            if (eff.oca.wined3d) std::cout << "WineD3D:     yes\n";
+            if (auto inst = state_db.get(pkg->id)) {
+                std::cout << "Installed:   " << inst->version;
+                if (!inst->arch.empty()) std::cout << " [" << inst->arch << "]";
+                std::cout << "\n";
+            } else {
+                std::cout << "Installed:   no\n";
             }
-            if (pkg->oca.wined3d) std::cout << "WineD3D:     yes\n";
-            std::cout << "Installed:   " << (state_db.is_installed(pkg->id) ? state_db.get_version(pkg->id) : "no")
-                      << "\n";
             if (!compat.compatible) {
                 std::cout << "Compat:      INCOMPATIBLE\n";
                 for (const auto& r : compat.reasons) {
@@ -171,28 +189,35 @@ namespace ocapps::cli {
             }
             const auto sources = repo::load_sources_config(ctx.config_path);
             const auto repos = repo::load_cache(ctx.cache_dir, sources, make_sync_opts(args, ctx, false));
+            const auto sys = system::probe_system();
 
             for (const auto& app_id : args.target_apps) {
-                const model::Package* pkg = repo::find_package(repos, app_id);
-                if (!pkg) {
+                const model::Package* raw_pkg = repo::find_package(repos, app_id);
+                if (!raw_pkg) {
                     std::cerr << "Error: package not found: " << app_id << "\n";
                     return 1;
                 }
-                const std::filesystem::path dest = ctx.app_dir / (pkg->id + ".download");
+                const auto resolved = system::resolve_package(*raw_pkg, sys, args.arch);
+                if (!resolved.available) {
+                    std::cerr << "Error: " << raw_pkg->id << ": " << resolved.reason << "\n";
+                    return 1;
+                }
+                const model::Package& pkg = resolved.effective;
+                const std::filesystem::path dest = ctx.app_dir / (pkg.id + ".download");
                 net::DownloadOptions dl_opts;
                 dl_opts.insecure = args.insecure;
                 dl_opts.ca_override = ctx.app_dir / "curl-ca-bundle.crt";
 
-                std::cout << "Downloading " << pkg->name << " from " << pkg->url << "...\n";
-                const auto res = net::download_file(pkg->url, dest, dl_opts);
+                std::cout << "Downloading " << pkg.name << " from " << pkg.url << "...\n";
+                const auto res = net::download_file(pkg.url, dest, dl_opts);
                 if (!res.ok) {
                     std::cerr << "Download failed: " << res.error << "\n";
                     return 1;
                 }
-                if (!args.skip_checksum && !pkg->sha256.empty()) {
+                if (!args.skip_checksum && !pkg.sha256.empty()) {
                     const std::string actual = net::sha256_file(dest);
-                    if (actual != pkg->sha256) {
-                        std::cerr << "SHA-256 mismatch for " << pkg->id << "\n";
+                    if (actual != pkg.sha256) {
+                        std::cerr << "SHA-256 mismatch for " << pkg.id << "\n";
                         return 1;
                     }
                 }
@@ -221,7 +246,8 @@ namespace ocapps::cli {
                 selected.push_back(*pkg);
             }
 
-            const auto plan = installer::build_install_plan(selected, repos, state_db, sys, args.skip_deps, args.force);
+            const auto plan =
+                installer::build_install_plan(selected, repos, state_db, sys, args.skip_deps, args.force, {}, args.arch);
 
             for (const auto& w : plan.warnings) {
                 std::cerr << "Warning: " << w << "\n";
@@ -239,15 +265,18 @@ namespace ocapps::cli {
                 return 0;
             }
 
+            auto fmt_arch = [](model::Arch a) -> std::string {
+                return (a != model::Arch::Any) ? (" [" + std::string(model::arch_to_string(a)) + "]") : "";
+            };
             std::cout << "Install plan:\n";
             for (const auto& p : plan.requested) {
-                std::cout << "  [pkg]  " << p.id << " (" << p.version << ")\n";
+                std::cout << "  [pkg]  " << p.id << " (" << p.version << ")" << fmt_arch(p.requires_sys.arch) << "\n";
             }
             for (const auto& p : plan.required_deps) {
-                std::cout << "  [dep]  " << p.id << " (" << p.version << ")\n";
+                std::cout << "  [dep]  " << p.id << " (" << p.version << ")" << fmt_arch(p.requires_sys.arch) << "\n";
             }
             for (const auto& p : plan.optional_deps) {
-                std::cout << "  [opt]  " << p.id << " (" << p.version << ")\n";
+                std::cout << "  [opt]  " << p.id << " (" << p.version << ")" << fmt_arch(p.requires_sys.arch) << "\n";
             }
             for (const auto& s : plan.skipped_detected) {
                 std::cout << "  [skip] " << s << "\n";

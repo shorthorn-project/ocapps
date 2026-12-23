@@ -253,31 +253,141 @@ namespace ocapps::system {
         return std::nullopt;
     }
 
-    CompatCheck check_compatibility(const model::Package& pkg, const SystemInfo& sys) {
-        CompatCheck result;
+    namespace {
 
-        if (pkg.requires_sys.arch == model::Arch::X64 && sys.os_arch != model::Arch::X64) {
+        model::Package apply_variant(const model::Package& base, model::Arch arch, const model::PackageVariant& v) {
+            model::Package eff = base;
+            eff.arch_x86.reset();
+            eff.arch_x64.reset();
+            eff.requires_sys.arch = arch;
+            if (!v.url.empty()) eff.url = v.url;
+            if (!v.sha256.empty()) eff.sha256 = v.sha256;
+            if (!v.options.empty()) eff.options = v.options;
+            if (!v.install_dir.empty()) eff.install_dir = v.install_dir;
+            if (!v.detect_reg.empty()) eff.detect_reg = v.detect_reg;
+            if (!v.detect_file.empty()) eff.detect_file = v.detect_file;
+            if (v.type != model::PackageType::Auto) eff.type = v.type;
+            if (v.min_cpu != model::CpuLevel::Auto) eff.requires_sys.min_cpu = v.min_cpu;
+            if (!v.deps.empty()) eff.deps = v.deps;
+            if (!v.optional_deps.empty()) eff.optional_deps = v.optional_deps;
+            if (!v.oca_targets.empty()) eff.oca.targets = v.oca_targets;
+            return eff;
+        }
+
+        bool cpu_ok(model::CpuLevel required, model::CpuLevel host) {
+            return required == model::CpuLevel::Auto || static_cast<int>(host) >= static_cast<int>(required);
+        }
+
+    } // namespace
+
+    ResolvedPackage resolve_package(const model::Package& pkg, const SystemInfo& sys, model::Arch preferred_arch) {
+        ResolvedPackage out;
+        if (!pkg.has_arch_variants()) {
+            out.effective = pkg;
+            out.selected_arch = pkg.requires_sys.arch;
+            if (preferred_arch != model::Arch::Any && pkg.requires_sys.arch != model::Arch::Any &&
+                pkg.requires_sys.arch != preferred_arch) {
+                out.available = false;
+                out.reason = "no " + std::string(model::arch_to_string(preferred_arch)) + " variant available";
+            }
+            return out;
+        }
+
+        if (preferred_arch == model::Arch::X86) {
+            if (pkg.arch_x86) {
+                out.effective = apply_variant(pkg, model::Arch::X86, *pkg.arch_x86);
+                out.selected_arch = model::Arch::X86;
+            } else {
+                out.effective = pkg;
+                out.available = false;
+                out.reason = "no x86 variant available";
+            }
+            return out;
+        }
+
+        if (preferred_arch == model::Arch::X64) {
+            if (pkg.arch_x64) {
+                out.effective = apply_variant(pkg, model::Arch::X64, *pkg.arch_x64);
+                out.selected_arch = model::Arch::X64;
+            } else {
+                out.effective = pkg;
+                out.available = false;
+                out.reason = "no x64 variant available";
+            }
+            return out;
+        }
+
+        if (sys.os_arch == model::Arch::X64) {
+            if (pkg.arch_x64) {
+                const model::CpuLevel x64_cpu =
+                    (pkg.arch_x64->min_cpu != model::CpuLevel::Auto) ? pkg.arch_x64->min_cpu : pkg.requires_sys.min_cpu;
+                if (!cpu_ok(x64_cpu, sys.cpu_level) && pkg.arch_x86) {
+                    const model::CpuLevel x86_cpu = (pkg.arch_x86->min_cpu != model::CpuLevel::Auto)
+                        ? pkg.arch_x86->min_cpu
+                        : pkg.requires_sys.min_cpu;
+                    if (cpu_ok(x86_cpu, sys.cpu_level)) {
+                        out.effective = apply_variant(pkg, model::Arch::X86, *pkg.arch_x86);
+                        out.selected_arch = model::Arch::X86;
+                        out.fallback_used = true;
+                        out.reason = "x64 requires CPU " + std::string(model::cpu_to_string(x64_cpu)) +
+                            " (host has " + std::string(model::cpu_to_string(sys.cpu_level)) + ")";
+                        return out;
+                    }
+                }
+                out.effective = apply_variant(pkg, model::Arch::X64, *pkg.arch_x64);
+                out.selected_arch = model::Arch::X64;
+                return out;
+            }
+            out.effective = apply_variant(pkg, model::Arch::X86, *pkg.arch_x86);
+            out.selected_arch = model::Arch::X86;
+            out.fallback_used = true;
+            out.reason = "no x64 variant";
+            return out;
+        }
+
+        if (pkg.arch_x86) {
+            out.effective = apply_variant(pkg, model::Arch::X86, *pkg.arch_x86);
+            out.selected_arch = model::Arch::X86;
+            return out;
+        }
+
+        out.effective = apply_variant(pkg, model::Arch::X64, *pkg.arch_x64);
+        out.selected_arch = model::Arch::X64;
+        return out;
+    }
+
+    CompatCheck check_compatibility(const model::Package& pkg, const SystemInfo& sys, model::Arch preferred_arch) {
+        CompatCheck result;
+        const ResolvedPackage resolved = resolve_package(pkg, sys, preferred_arch);
+        if (!resolved.available) {
+            result.compatible = false;
+            result.reasons.push_back(resolved.reason);
+            return result;
+        }
+        const model::Package& eff = resolved.effective;
+
+        if (eff.requires_sys.arch == model::Arch::X64 && sys.os_arch != model::Arch::X64) {
             result.compatible = false;
             result.reasons.push_back("requires x64 OS (host is " +
                                      std::string(model::arch_to_string(sys.os_arch)) + ")");
         }
 
-        if (pkg.requires_sys.min_cpu != model::CpuLevel::Auto &&
-            static_cast<int>(sys.cpu_level) < static_cast<int>(pkg.requires_sys.min_cpu)) {
+        if (eff.requires_sys.min_cpu != model::CpuLevel::Auto &&
+            static_cast<int>(sys.cpu_level) < static_cast<int>(eff.requires_sys.min_cpu)) {
             result.compatible = false;
-            result.reasons.push_back("requires CPU " + std::string(model::cpu_to_string(pkg.requires_sys.min_cpu)) +
+            result.reasons.push_back("requires CPU " + std::string(model::cpu_to_string(eff.requires_sys.min_cpu)) +
                                      " (host has " + std::string(model::cpu_to_string(sys.cpu_level)) + ")");
         }
 
-        if (!pkg.requires_sys.min_oca.empty()) {
+        if (!eff.requires_sys.min_oca.empty()) {
             if (!sys.oca_installed) {
                 result.compatible = false;
-                result.reasons.push_back("requires One-Core-API >= " + pkg.requires_sys.min_oca +
+                result.reasons.push_back("requires One-Core-API >= " + eff.requires_sys.min_oca +
                                          " (OCA not detected)");
             } else if (!sys.oca_version.empty() &&
-                       version::compare(sys.oca_version, pkg.requires_sys.min_oca) < 0) {
+                       version::compare(sys.oca_version, eff.requires_sys.min_oca) < 0) {
                 result.compatible = false;
-                result.reasons.push_back("requires One-Core-API >= " + pkg.requires_sys.min_oca +
+                result.reasons.push_back("requires One-Core-API >= " + eff.requires_sys.min_oca +
                                          " (installed: " + sys.oca_version + ")");
             }
         }

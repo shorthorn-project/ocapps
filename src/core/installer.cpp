@@ -76,19 +76,40 @@ namespace ocapps::installer {
             }
         }
 
-        void resolve_dfs(const model::Package& pkg, bool is_root, const std::vector<model::Repository>& repos,
-                         const db::StateDB& state_db, const system::SystemInfo& sys, bool skip_deps, bool force,
-                         const RuntimeDetector& detector, std::unordered_set<std::string>& visited,
-                         std::unordered_set<std::string>& visiting, std::unordered_set<std::string>& opt_seen,
-                         InstallPlan& plan) {
-            if (visiting.count(pkg.id)) {
-                throw std::runtime_error("Circular dependency detected: " + pkg.id);
+        model::Arch dep_arch_for(const model::Package& dep_pkg, model::Arch parent_arch) {
+            if (parent_arch == model::Arch::X86 && dep_pkg.arch_x86) return model::Arch::X86;
+            if (parent_arch == model::Arch::X64 && dep_pkg.arch_x64) return model::Arch::X64;
+            return model::Arch::Any;
+        }
+
+        void resolve_dfs(const model::Package& raw_pkg, bool is_root, model::Arch preferred_arch,
+                         const std::vector<model::Repository>& repos, const db::StateDB& state_db,
+                         const system::SystemInfo& sys, bool skip_deps, bool force, const RuntimeDetector& detector,
+                         std::unordered_set<std::string>& visited, std::unordered_set<std::string>& visiting,
+                         std::unordered_set<std::string>& opt_seen, InstallPlan& plan) {
+            if (visiting.count(raw_pkg.id)) {
+                throw std::runtime_error("Circular dependency detected: " + raw_pkg.id);
             }
-            if (visited.count(pkg.id)) {
+            if (visited.count(raw_pkg.id)) {
                 return;
             }
 
-            visiting.insert(pkg.id);
+            visiting.insert(raw_pkg.id);
+
+            const auto resolved = system::resolve_package(raw_pkg, sys, preferred_arch);
+            if (!resolved.available) {
+                plan.errors.push_back(raw_pkg.id + ": " + resolved.reason);
+                visiting.erase(raw_pkg.id);
+                visited.insert(raw_pkg.id);
+                return;
+            }
+            if (resolved.fallback_used) {
+                plan.warnings.push_back(raw_pkg.id + ": using " +
+                                        std::string(model::arch_to_string(resolved.selected_arch)) + " (" +
+                                        resolved.reason + ")");
+            }
+
+            const model::Package& pkg = resolved.effective;
             check_pkg_compat(pkg, sys, force, plan);
 
             if (!skip_deps) {
@@ -98,13 +119,16 @@ namespace ocapps::installer {
                         plan.errors.push_back(pkg.id + ": missing required dependency '" + dep.id + "'");
                         continue;
                     }
+                    const model::Arch dep_arch = dep_arch_for(*dep_pkg, resolved.selected_arch);
+                    const auto dep_resolved = system::resolve_package(*dep_pkg, sys, dep_arch);
                     std::string det_src;
-                    if (is_pkg_satisfied(*dep_pkg, dep.constraint, state_db, detector, det_src)) {
+                    if (dep_resolved.available &&
+                        is_pkg_satisfied(dep_resolved.effective, dep.constraint, state_db, detector, det_src)) {
                         plan.skipped_detected.push_back(dep.id + " (" + det_src + ")");
                         continue;
                     }
-                    resolve_dfs(*dep_pkg, false, repos, state_db, sys, skip_deps, force, detector, visited, visiting,
-                                opt_seen, plan);
+                    resolve_dfs(*dep_pkg, false, dep_arch, repos, state_db, sys, skip_deps, force, detector, visited,
+                                visiting, opt_seen, plan);
                 }
 
                 for (const auto& opt : pkg.optional_deps) {
@@ -116,13 +140,18 @@ namespace ocapps::installer {
                         plan.warnings.push_back(pkg.id + ": optional dependency '" + opt.id + "' not found in repos");
                         continue;
                     }
+                    const model::Arch opt_arch = dep_arch_for(*opt_pkg, resolved.selected_arch);
+                    const auto opt_resolved = system::resolve_package(*opt_pkg, sys, opt_arch);
+                    if (!opt_resolved.available) {
+                        continue;
+                    }
                     std::string det_src;
-                    if (is_pkg_satisfied(*opt_pkg, opt.constraint, state_db, detector, det_src)) {
+                    if (is_pkg_satisfied(opt_resolved.effective, opt.constraint, state_db, detector, det_src)) {
                         plan.skipped_detected.push_back(opt.id + " (" + det_src + ")");
                         continue;
                     }
                     opt_seen.insert(opt.id);
-                    plan.optional_deps.push_back(*opt_pkg);
+                    plan.optional_deps.push_back(opt_resolved.effective);
                 }
             }
 
@@ -214,7 +243,7 @@ namespace ocapps::installer {
     InstallPlan build_install_plan(const std::vector<model::Package>& selected_pkgs,
                                    const std::vector<model::Repository>& repos, const db::StateDB& state_db,
                                    const system::SystemInfo& sys, bool skip_deps, bool force,
-                                   RuntimeDetector runtime_detector) {
+                                   RuntimeDetector runtime_detector, model::Arch preferred_arch) {
         if (!runtime_detector) {
             runtime_detector = system::detect_runtime_installed;
         }
@@ -225,15 +254,27 @@ namespace ocapps::installer {
         std::unordered_set<std::string> opt_seen;
 
         for (const auto& pkg : selected_pkgs) {
-            resolve_dfs(pkg, true, repos, state_db, sys, skip_deps, force, runtime_detector, visited, visiting,
-                        opt_seen, plan);
+            resolve_dfs(pkg, true, preferred_arch, repos, state_db, sys, skip_deps, force, runtime_detector, visited,
+                        visiting, opt_seen, plan);
         }
         return plan;
     }
 
-    ActionResult install_package(const model::Package& pkg, db::StateDB& state_db, const system::SystemInfo& sys,
+    ActionResult install_package(const model::Package& raw_pkg, db::StateDB& state_db, const system::SystemInfo& sys,
                                  const InstallOptions& opts) {
         ActionResult res;
+        model::Package resolved_storage;
+        const model::Package* pkg_ptr = &raw_pkg;
+        if (raw_pkg.has_arch_variants()) {
+            const auto resolved = system::resolve_package(raw_pkg, sys);
+            if (!resolved.available) {
+                res.error = raw_pkg.id + ": " + resolved.reason;
+                return res;
+            }
+            resolved_storage = resolved.effective;
+            pkg_ptr = &resolved_storage;
+        }
+        const model::Package& pkg = *pkg_ptr;
         const std::filesystem::path dl_dir =
             opts.download_dir.empty() ? std::filesystem::temp_directory_path() : opts.download_dir;
         std::error_code ec;
@@ -378,6 +419,9 @@ namespace ocapps::installer {
         model::InstalledApp record;
         record.id = pkg.id;
         record.version = pkg.version;
+        if (pkg.requires_sys.arch != model::Arch::Any) {
+            record.arch = std::string(model::arch_to_string(pkg.requires_sys.arch));
+        }
         record.install_dir = install_dir.string();
         record.uninstall_cmd = uninstall_cmd;
 

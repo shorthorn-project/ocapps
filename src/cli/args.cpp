@@ -63,6 +63,8 @@ namespace ocapps::cli {
                 parsed.yes = true;
             } else if (arg == "--force") {
                 parsed.force = true;
+            } else if (arg == "--arch" && i + 1 < argc) {
+                parsed.arch = model::parse_arch(argv[++i]);
             } else if (arg == "--insecure") {
                 parsed.insecure = true;
             }
@@ -90,6 +92,7 @@ namespace ocapps::cli {
                   << "  --norestart                    Suppress reboot requests\n"
                   << "  -sd, --skip-deps               Skip dependency resolution\n"
                   << "  -sc, --skip-checksum           Skip SHA-256 verification\n"
+                  << "  --arch <x86|x64>               Force package architecture variant\n"
                   << "  --force                        Override compatibility checks / reinstall\n"
                   << "  --insecure                     Disable TLS certificate verification\n"
                   << "  -h, --help                     Show this help message\n";

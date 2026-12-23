@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,6 +56,20 @@ namespace ocapps::model {
         std::vector<std::string> targets;
     };
 
+    struct PackageVariant {
+        std::string url;
+        std::string sha256;
+        std::string options;
+        std::string install_dir;
+        std::string detect_reg;
+        std::string detect_file;
+        PackageType type = PackageType::Auto;
+        CpuLevel min_cpu = CpuLevel::Auto;
+        std::vector<DepSpec> deps;
+        std::vector<DepSpec> optional_deps;
+        std::vector<std::string> oca_targets;
+    };
+
     struct Package {
         std::string id;
         std::string repo_id;
@@ -73,6 +88,10 @@ namespace ocapps::model {
         std::vector<DepSpec> optional_deps;
         SysRequirements requires_sys;
         OcaConfig oca;
+        std::optional<PackageVariant> arch_x86;
+        std::optional<PackageVariant> arch_x64;
+
+        [[nodiscard]] bool has_arch_variants() const { return arch_x86.has_value() || arch_x64.has_value(); }
     };
 
     struct Category {
@@ -114,6 +133,7 @@ namespace ocapps::model {
     struct InstalledApp {
         std::string id;
         std::string version;
+        std::string arch;
         std::string install_dir;
         std::string uninstall_cmd;
         std::vector<std::string> oca_targets;

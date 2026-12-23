@@ -2,6 +2,7 @@
 
 #include <string>
 #include <vector>
+#include "ocapps/core/model.hpp"
 
 namespace ocapps::cli {
 
@@ -23,6 +24,7 @@ namespace ocapps::cli {
         std::string source_action; // add | rm | list
         std::string source_id;
         std::string source_target;
+        model::Arch arch = model::Arch::Any;
         bool norestart = false;
         bool skip_deps = false;
         bool skip_checksum = false;

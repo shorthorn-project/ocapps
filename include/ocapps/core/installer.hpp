@@ -46,7 +46,8 @@ namespace ocapps::installer {
     InstallPlan build_install_plan(const std::vector<model::Package>& selected_pkgs,
                                    const std::vector<model::Repository>& repos, const db::StateDB& state_db,
                                    const system::SystemInfo& sys, bool skip_deps = false, bool force = false,
-                                   RuntimeDetector runtime_detector = {});
+                                   RuntimeDetector runtime_detector = {},
+                                   model::Arch preferred_arch = model::Arch::Any);
 
     ActionResult install_package(const model::Package& pkg, db::StateDB& state_db, const system::SystemInfo& sys,
                                  const InstallOptions& opts);
