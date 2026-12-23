@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,6 +13,10 @@ namespace ocapps::system {
         model::Arch os_arch = model::Arch::X86;
         bool oca_installed = false;
         std::string oca_version;
+        std::string os_name;
+        uint32_t os_major = 0;
+        uint32_t os_minor = 0;
+        uint32_t os_build = 0;
 
         [[nodiscard]] bool is_x64() const { return os_arch == model::Arch::X64; }
     };

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -13,6 +15,17 @@
 namespace ocapps::installer {
 
     using RuntimeDetector = std::function<std::optional<std::string>(const model::Package&)>;
+
+    enum class Stage {
+        Downloading,
+        Verifying,
+        Inspecting,
+        Extracting,
+        Installing,
+        ApplyingOca,
+        SavingState,
+        Done
+    };
 
     struct InstallPlan {
         std::vector<model::Package> requested;
@@ -33,11 +46,14 @@ namespace ocapps::installer {
         bool insecure = false;
         std::filesystem::path ca_override;
         std::filesystem::path download_dir;
+        const std::atomic<bool>* cancel = nullptr;
+        std::function<void(Stage stage, uint64_t done, uint64_t total)> on_progress;
         std::function<bool(std::string_view warning)> on_cpu_warning;
     };
 
     struct ActionResult {
         bool ok = false;
+        bool cancelled = false;
         bool reboot_required = false;
         std::string error;
         std::vector<std::string> warnings;

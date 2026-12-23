@@ -12,6 +12,12 @@ namespace ocapps::pe {
         MSI,
         INNO,
         NSIS,
+        WIX_BURN,
+        SEVENZIP_INSTALLER,
+        SEVENZIP_SFX,
+        INSTALLSHIELD,
+        IEXPRESS,
+        SQUIRREL,
         ZIP
     };
 

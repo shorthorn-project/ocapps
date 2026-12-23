@@ -41,17 +41,51 @@ namespace ocapps::net {
             void append(const std::string& line) { ptr = curl_slist_append(ptr, line.c_str()); }
         };
 
+        struct WriteContext {
+            CURL* curl = nullptr;
+            std::filesystem::path part_path;
+            uint64_t existing_size = 0;
+            uint64_t* resume_base = nullptr;
+            std::ofstream ofs;
+            bool opened = false;
+            bool truncated = false;
+        };
+
         size_t write_file_cb(char* data, size_t size, size_t nmemb, void* userdata) {
-            auto* ofs = static_cast<std::ofstream*>(userdata);
+            auto* ctx = static_cast<WriteContext*>(userdata);
             const size_t total = size * nmemb;
-            ofs->write(data, static_cast<std::streamsize>(total));
-            return ofs->good() ? total : 0;
+            if (!ctx->opened) {
+                long code = 0;
+                curl_easy_getinfo(ctx->curl, CURLINFO_RESPONSE_CODE, &code);
+                if (code != 200 && code != 206) {
+                    return total;
+                }
+                if (ctx->existing_size > 0 && code == 206) {
+                    ctx->ofs.open(ctx->part_path, std::ios::binary | std::ios::app);
+                    if (ctx->resume_base) *ctx->resume_base = ctx->existing_size;
+                } else {
+                    ctx->ofs.open(ctx->part_path, std::ios::binary | std::ios::trunc);
+                    ctx->truncated = true;
+                    if (ctx->resume_base) *ctx->resume_base = 0;
+                }
+                if (!ctx->ofs.is_open()) {
+                    return 0;
+                }
+                ctx->opened = true;
+            }
+            ctx->ofs.write(data, static_cast<std::streamsize>(total));
+            return ctx->ofs.good() ? total : 0;
         }
 
         size_t header_cb(char* buffer, size_t size, size_t nitems, void* userdata) {
             const size_t total = size * nitems;
             std::string_view line(buffer, total);
             auto* etag_out = static_cast<std::string*>(userdata);
+
+            if (line.size() >= 5 && (line.starts_with("HTTP/") || line.starts_with("http/"))) {
+                etag_out->clear();
+                return total;
+            }
 
             if (line.size() >= 5) {
                 std::string prefix;
@@ -73,11 +107,22 @@ namespace ocapps::net {
             return total;
         }
 
+        struct ProgressContext {
+            const std::function<void(uint64_t, uint64_t)>* on_progress = nullptr;
+            const std::atomic<bool>* cancel = nullptr;
+            const uint64_t* resume_base = nullptr;
+        };
+
         int progress_cb(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t, curl_off_t) {
-            auto* fn = static_cast<const std::function<void(uint64_t, uint64_t)>*>(clientp);
-            if (fn && *fn) {
-                (*fn)(dlnow > 0 ? static_cast<uint64_t>(dlnow) : 0u,
-                      dltotal > 0 ? static_cast<uint64_t>(dltotal) : 0u);
+            auto* ctx = static_cast<const ProgressContext*>(clientp);
+            if (ctx->cancel && ctx->cancel->load(std::memory_order_relaxed)) {
+                return 1;
+            }
+            if (ctx->on_progress && *ctx->on_progress) {
+                const uint64_t base = ctx->resume_base ? *ctx->resume_base : 0u;
+                const uint64_t now = dlnow > 0 ? static_cast<uint64_t>(dlnow) : 0u;
+                const uint64_t tot = dltotal > 0 ? (base + static_cast<uint64_t>(dltotal)) : 0u;
+                (*ctx->on_progress)(base + now, tot);
             }
             return 0;
         }
@@ -98,6 +143,12 @@ namespace ocapps::net {
         ensure_curl_init();
         DownloadResult result;
 
+        if (opts.cancel && opts.cancel->load(std::memory_order_relaxed)) {
+            result.cancelled = true;
+            result.error = "Cancelled";
+            return result;
+        }
+
         EasyHandle curl;
         if (!curl.ptr) {
             result.error = "curl_easy_init failed";
@@ -110,11 +161,21 @@ namespace ocapps::net {
         }
 
         const std::filesystem::path part_path = dest.string() + ".part";
-        std::ofstream ofs(part_path, std::ios::binary | std::ios::trunc);
-        if (!ofs.is_open()) {
-            result.error = "Cannot open destination file: " + part_path.string();
-            return result;
+        std::error_code ec;
+        uint64_t existing_size = 0;
+        if (opts.resume && std::filesystem::exists(part_path, ec)) {
+            const uintmax_t sz = std::filesystem::file_size(part_path, ec);
+            if (!ec && sz > 0) {
+                existing_size = static_cast<uint64_t>(sz);
+            }
         }
+        uint64_t resume_base = existing_size;
+
+        WriteContext wctx;
+        wctx.curl = curl.ptr;
+        wctx.part_path = part_path;
+        wctx.existing_size = existing_size;
+        wctx.resume_base = &resume_base;
 
         const std::string url_str(url);
         curl_easy_setopt(curl.ptr, CURLOPT_URL, url_str.c_str());
@@ -122,10 +183,19 @@ namespace ocapps::net {
         curl_easy_setopt(curl.ptr, CURLOPT_MAXREDIRS, 10L);
         curl_easy_setopt(curl.ptr, CURLOPT_USERAGENT, "ocapps/0.2");
         curl_easy_setopt(curl.ptr, CURLOPT_CONNECTTIMEOUT, 15L);
-        curl_easy_setopt(curl.ptr, CURLOPT_TIMEOUT, opts.timeout_sec);
+        if (opts.timeout_sec > 0) {
+            curl_easy_setopt(curl.ptr, CURLOPT_TIMEOUT, opts.timeout_sec);
+        }
+        if (opts.low_speed_limit > 0 && opts.low_speed_time_sec > 0) {
+            curl_easy_setopt(curl.ptr, CURLOPT_LOW_SPEED_LIMIT, opts.low_speed_limit);
+            curl_easy_setopt(curl.ptr, CURLOPT_LOW_SPEED_TIME, opts.low_speed_time_sec);
+        }
+        if (existing_size > 0) {
+            curl_easy_setopt(curl.ptr, CURLOPT_RESUME_FROM_LARGE, static_cast<curl_off_t>(existing_size));
+        }
         curl_easy_setopt(curl.ptr, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl.ptr, CURLOPT_WRITEFUNCTION, write_file_cb);
-        curl_easy_setopt(curl.ptr, CURLOPT_WRITEDATA, &ofs);
+        curl_easy_setopt(curl.ptr, CURLOPT_WRITEDATA, &wctx);
         curl_easy_setopt(curl.ptr, CURLOPT_HEADERFUNCTION, header_cb);
         curl_easy_setopt(curl.ptr, CURLOPT_HEADERDATA, &result.etag);
 
@@ -135,10 +205,11 @@ namespace ocapps::net {
             curl_easy_setopt(curl.ptr, CURLOPT_HTTPHEADER, headers.ptr);
         }
 
-        if (opts.on_progress) {
+        ProgressContext prog_ctx{&opts.on_progress, opts.cancel, &resume_base};
+        if (opts.on_progress || opts.cancel) {
             curl_easy_setopt(curl.ptr, CURLOPT_NOPROGRESS, 0L);
             curl_easy_setopt(curl.ptr, CURLOPT_XFERINFOFUNCTION, progress_cb);
-            curl_easy_setopt(curl.ptr, CURLOPT_XFERINFODATA, const_cast<void*>(static_cast<const void*>(&opts.on_progress)));
+            curl_easy_setopt(curl.ptr, CURLOPT_XFERINFODATA, &prog_ctx);
         }
 
         if (opts.insecure) {
@@ -169,26 +240,47 @@ namespace ocapps::net {
 
         const CURLcode rc = curl_easy_perform(curl.ptr);
         curl_easy_getinfo(curl.ptr, CURLINFO_RESPONSE_CODE, &result.http_code);
-        ofs.close();
+        if (wctx.ofs.is_open()) {
+            wctx.ofs.close();
+        }
 
-        std::error_code ec;
-        if (rc != CURLE_OK) {
+        if ((rc == CURLE_RANGE_ERROR || result.http_code == 416) && existing_size > 0) {
             std::filesystem::remove(part_path, ec);
-            result.error = curl_easy_strerror(rc);
+            DownloadOptions retry_opts = opts;
+            retry_opts.resume = false;
+            return download_file(url, dest, retry_opts);
+        }
+
+        if (rc != CURLE_OK) {
+            if (!opts.resume) {
+                std::filesystem::remove(part_path, ec);
+            }
+            if (rc == CURLE_ABORTED_BY_CALLBACK && opts.cancel && opts.cancel->load(std::memory_order_relaxed)) {
+                result.cancelled = true;
+                result.error = "Cancelled";
+            } else {
+                result.error = curl_easy_strerror(rc);
+            }
             return result;
         }
 
         if (result.http_code == 304) {
-            std::filesystem::remove(part_path, ec);
+            if (!opts.resume) std::filesystem::remove(part_path, ec);
             result.ok = true;
             result.not_modified = true;
             return result;
         }
 
-        if (result.http_code != 200) {
-            std::filesystem::remove(part_path, ec);
+        if (result.http_code != 200 && result.http_code != 206) {
+            if (!opts.resume || wctx.truncated) {
+                std::filesystem::remove(part_path, ec);
+            }
             result.error = "HTTP status " + std::to_string(result.http_code);
             return result;
+        }
+
+        if (!wctx.opened && existing_size == 0) {
+            std::ofstream empty_ofs(part_path, std::ios::binary | std::ios::trunc);
         }
 
         std::filesystem::rename(part_path, dest, ec);

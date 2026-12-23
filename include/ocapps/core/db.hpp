@@ -24,9 +24,12 @@ namespace ocapps::db {
         void register_install(model::InstalledApp app);
         void unregister_install(const std::string& app_id);
 
+        [[nodiscard]] const std::string& last_error() const { return last_error_; }
+
     private:
         std::filesystem::path db_path_;
         std::map<std::string, model::InstalledApp> cache_;
+        std::string last_error_;
     };
 
 } // namespace ocapps::db

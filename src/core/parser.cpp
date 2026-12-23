@@ -343,6 +343,7 @@ namespace ocapps::parser {
             }
             model::InstalledApp app;
             app.id = std::string(tab.u.tab.key[i], static_cast<size_t>(tab.u.tab.len[i]));
+            app.repo_id = get_str(atab, "repo_id");
             app.version = get_str(atab, "version");
             app.arch = get_str(atab, "arch");
             app.install_dir = get_str(atab, "install_dir");
@@ -466,6 +467,7 @@ namespace ocapps::parser {
         for (const auto& app : apps) {
             if (!out.empty()) out.push_back('\n');
             out += "[installed." + format_key(app.id) + "]\n";
+            if (!app.repo_id.empty()) out += "repo_id = " + escape_string(app.repo_id) + "\n";
             out += "version = " + escape_string(app.version) + "\n";
             if (!app.arch.empty()) out += "arch = " + escape_string(app.arch) + "\n";
             if (!app.install_dir.empty()) out += "install_dir = " + escape_string(app.install_dir) + "\n";

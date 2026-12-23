@@ -132,6 +132,7 @@ namespace ocapps::model {
 
     struct InstalledApp {
         std::string id;
+        std::string repo_id;
         std::string version;
         std::string arch;
         std::string install_dir;
@@ -146,6 +147,7 @@ namespace ocapps::model {
         std::filesystem::path config_path;
         std::filesystem::path cache_dir;
         std::filesystem::path db_path;
+        bool portable = false;
     };
 
     std::string_view arch_to_string(Arch arch);

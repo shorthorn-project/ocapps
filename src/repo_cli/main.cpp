@@ -275,6 +275,8 @@ namespace {
             std::optional<std::vector<model::DepSpec>> deps, optional_deps;
             std::vector<std::string> suggested_deps;
             model::Arch inspected_arch = model::Arch::Any;
+            pe::InstallerType detected_installer = pe::InstallerType::UNKNOWN;
+            bool had_file = false;
         } patch;
 
         for (int i = 6; i < argc; ++i) {
@@ -317,10 +319,12 @@ namespace {
                     return 1;
                 }
                 patch.sha256 = net::sha256_file(payload);
+                patch.had_file = true;
                 const auto detected = pe::detect(payload);
+                patch.detected_installer = detected;
                 if (detected == pe::InstallerType::ZIP) patch.type = model::PackageType::Zip;
                 else if (detected == pe::InstallerType::MSI) patch.type = model::PackageType::Msi;
-                else if (detected == pe::InstallerType::INNO || detected == pe::InstallerType::NSIS) {
+                else if (detected != pe::InstallerType::UNKNOWN) {
                     patch.type = model::PackageType::Exe;
                 }
             } else if (flag == "--inspect") {
@@ -440,6 +444,16 @@ namespace {
             std::cout << " [" << model::arch_to_string(target_arch) << "]";
         }
         std::cout << " in '" << cat_id << "' (revision " << updated_idx.revision << ")\n";
+        if (patch.had_file) {
+            const std::string auto_args = pe::get_silent_args(patch.detected_installer);
+            std::cout << "Installer: " << pe::installer_type_to_string(patch.detected_installer);
+            if (!auto_args.empty()) {
+                std::cout << " (auto silent args: " << auto_args << ")";
+            } else if (patch.detected_installer != pe::InstallerType::ZIP && !patch.options) {
+                std::cout << " (unknown silent flags; pass --options if needed)";
+            }
+            std::cout << "\n";
+        }
         return 0;
     }
 
@@ -458,6 +472,10 @@ namespace {
         if (fs::is_regular_file(target)) {
             std::cout << "SHA-256:         " << net::sha256_file(target) << "\n";
             std::cout << "Installer Type:  " << pe::installer_type_to_string(rep.installer_type) << "\n";
+            const std::string silent_args = pe::get_silent_args(rep.installer_type);
+            if (!silent_args.empty()) {
+                std::cout << "Silent Args:     " << silent_args << "\n";
+            }
         }
         std::cout << "Valid PE:        " << (rep.valid_pe ? "yes" : "no") << "\n"
                   << "Arch:            " << model::arch_to_string(rep.arch) << "\n"

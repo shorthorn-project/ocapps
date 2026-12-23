@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <fstream>
-#include <iostream>
 #include <optional>
 #include <unordered_map>
 #include "ocapps/core/net.hpp"
@@ -43,22 +42,36 @@ namespace ocapps::repo {
             return {};
         }
 
+        std::filesystem::path resolve_local_root(std::string_view path_str, const std::filesystem::path& base_dir) {
+            std::filesystem::path p(path_str);
+            if (!base_dir.empty() && p.is_relative()) {
+                return base_dir / p;
+            }
+            return p;
+        }
+
+        void push_err(SyncStats* stats, std::string msg) {
+            if (stats) stats->errors.push_back(std::move(msg));
+        }
+
         bool copy_verified(const std::filesystem::path& src, const std::filesystem::path& dst,
-                           std::string_view expected_sha256) {
+                           std::string_view expected_sha256, SyncStats* stats) {
             if (!std::filesystem::exists(src)) {
+                push_err(stats, "Local file not found: " + src.string());
                 return false;
             }
             const std::filesystem::path part = dst.string() + ".part";
             std::error_code ec;
             std::filesystem::copy_file(src, part, std::filesystem::copy_options::overwrite_existing, ec);
             if (ec) {
+                push_err(stats, "Failed copying " + src.string() + ": " + ec.message());
                 return false;
             }
             if (!expected_sha256.empty()) {
                 const std::string actual = net::sha256_file(part);
                 if (actual != expected_sha256) {
                     std::filesystem::remove(part, ec);
-                    std::cerr << "[repo] SHA-256 mismatch for " << src.filename().string() << "\n";
+                    push_err(stats, "SHA-256 mismatch for " + src.filename().string());
                     return false;
                 }
             }
@@ -120,13 +133,18 @@ namespace ocapps::repo {
         std::error_code ec;
         std::filesystem::create_directories(cache_dir, ec);
 
+        auto is_cancelled = [&]() { return opts.cancel && opts.cancel->load(std::memory_order_relaxed); };
+
         for (const auto& src : active_sources) {
+            if (is_cancelled()) break;
             const std::filesystem::path repo_cache = cache_dir / src.id;
             std::filesystem::create_directories(repo_cache, ec);
 
             const std::filesystem::path local_index_path = repo_cache / "index.toml";
             const std::filesystem::path etag_path = repo_cache / "index.etag";
             const bool is_remote = is_http_url(src.path_or_url);
+            const std::filesystem::path local_root =
+                is_remote ? std::filesystem::path{} : resolve_local_root(src.path_or_url, opts.base_dir);
 
             std::optional<model::RepoIndex> cached_index;
             std::unordered_map<std::string, std::string> cached_cat_sha;
@@ -145,6 +163,7 @@ namespace ocapps::repo {
 
             const bool should_sync = opts.force_update || !cached_index.has_value();
             if (should_sync) {
+                if (opts.on_progress) opts.on_progress(src.id, "index.toml");
                 const std::filesystem::path staged_index_path = repo_cache / "index.toml.staged";
                 bool have_new_index = false;
                 bool not_modified = false;
@@ -154,25 +173,34 @@ namespace ocapps::repo {
                     net::DownloadOptions dl_opts;
                     dl_opts.insecure = opts.insecure;
                     dl_opts.ca_override = opts.ca_override;
+                    dl_opts.timeout_sec = opts.timeout_sec;
+                    dl_opts.cancel = opts.cancel;
                     if (cached_index.has_value()) {
                         dl_opts.if_none_match = read_small_text(etag_path);
                     }
                     const auto res =
                         net::download_file(join_url(src.path_or_url, "index.toml"), staged_index_path, dl_opts);
-                    if (res.ok && res.not_modified) {
+                    if (res.cancelled) {
+                        break;
+                    } else if (res.ok && res.not_modified) {
                         not_modified = true;
                     } else if (res.ok) {
                         have_new_index = true;
                         new_etag = res.etag;
                     } else {
-                        std::cerr << "[repo] Failed to fetch index for '" << src.id << "': " << res.error << "\n";
+                        push_err(stats, "Failed to fetch index for '" + src.id + "': " + res.error);
                     }
                 } else {
-                    const std::filesystem::path src_index = std::filesystem::path(src.path_or_url) / "index.toml";
+                    const std::filesystem::path src_index = local_root / "index.toml";
                     if (std::filesystem::exists(src_index)) {
                         std::filesystem::copy_file(src_index, staged_index_path,
                                                    std::filesystem::copy_options::overwrite_existing, ec);
                         have_new_index = !ec;
+                        if (ec) {
+                            push_err(stats, "Failed copying index for '" + src.id + "': " + ec.message());
+                        }
+                    } else {
+                        push_err(stats, "Local index.toml not found for '" + src.id + "': " + src_index.string());
                     }
                 }
 
@@ -187,6 +215,10 @@ namespace ocapps::repo {
                         bool all_cats_ok = true;
 
                         for (const auto& ref : new_index.categories) {
+                            if (is_cancelled()) {
+                                all_cats_ok = false;
+                                break;
+                            }
                             const std::filesystem::path local_cat = repo_cache / (ref.id + ".toml");
                             bool unchanged = false;
 
@@ -204,18 +236,24 @@ namespace ocapps::repo {
                                 continue;
                             }
 
+                            if (opts.on_progress) opts.on_progress(src.id, ref.file);
                             bool cat_ok = false;
                             if (is_remote) {
                                 const std::filesystem::path tmp_cat = local_cat.string() + ".dl";
                                 net::DownloadOptions dl_opts;
                                 dl_opts.insecure = opts.insecure;
                                 dl_opts.ca_override = opts.ca_override;
+                                dl_opts.timeout_sec = opts.timeout_sec;
+                                dl_opts.cancel = opts.cancel;
                                 const auto res =
                                     net::download_file(join_url(src.path_or_url, ref.file), tmp_cat, dl_opts);
-                                if (res.ok) {
+                                if (res.cancelled) {
+                                    all_cats_ok = false;
+                                    break;
+                                } else if (res.ok) {
                                     if (!ref.sha256.empty() && net::sha256_file(tmp_cat) != ref.sha256) {
                                         std::filesystem::remove(tmp_cat, ec);
-                                        std::cerr << "[repo] SHA-256 mismatch for category '" << ref.id << "'\n";
+                                        push_err(stats, "SHA-256 mismatch for category '" + ref.id + "' in '" + src.id + "'");
                                     } else {
                                         std::filesystem::rename(tmp_cat, local_cat, ec);
                                         if (ec) {
@@ -225,12 +263,11 @@ namespace ocapps::repo {
                                         cat_ok = !ec;
                                     }
                                 } else {
-                                    std::cerr << "[repo] Failed to fetch category '" << ref.id << "': " << res.error
-                                              << "\n";
+                                    push_err(stats, "Failed to fetch category '" + ref.id + "': " + res.error);
                                 }
                             } else {
-                                const std::filesystem::path src_cat = std::filesystem::path(src.path_or_url) / ref.file;
-                                cat_ok = copy_verified(src_cat, local_cat, ref.sha256);
+                                const std::filesystem::path src_cat = local_root / ref.file;
+                                cat_ok = copy_verified(src_cat, local_cat, ref.sha256, stats);
                             }
 
                             if (cat_ok) {
@@ -255,12 +292,12 @@ namespace ocapps::repo {
                         }
                     } catch (const std::exception& e) {
                         std::filesystem::remove(staged_index_path, ec);
-                        std::cerr << "[repo] Invalid index.toml for '" << src.id << "': " << e.what() << "\n";
+                        push_err(stats, "Invalid index.toml for '" + src.id + "': " + e.what());
                     }
                 }
             }
 
-            if (!std::filesystem::exists(local_index_path)) {
+            if (is_cancelled() || !std::filesystem::exists(local_index_path)) {
                 continue;
             }
 
@@ -285,12 +322,12 @@ namespace ocapps::repo {
                         }
                         repo.categories.push_back(std::move(cat));
                     } catch (const std::exception& e) {
-                        std::cerr << "[repo] Invalid category '" << ref.id << "': " << e.what() << "\n";
+                        push_err(stats, "Invalid category '" + ref.id + "': " + e.what());
                     }
                 }
                 repos.push_back(std::move(repo));
             } catch (const std::exception& e) {
-                std::cerr << "[repo] Failed reading cached index for '" << src.id << "': " << e.what() << "\n";
+                push_err(stats, "Failed reading cached index for '" + src.id + "': " + e.what());
             }
         }
 
