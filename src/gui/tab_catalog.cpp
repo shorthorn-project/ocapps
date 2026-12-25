@@ -152,7 +152,11 @@ namespace ocapps::gui {
 
             std::wstring reqs;
             if (!eff.requires_sys.min_oca.empty()) {
-                reqs += L"OCA >= " + i18n::utf8_to_wide(eff.requires_sys.min_oca);
+                if (eff.requires_sys.min_oca == "installed" || eff.requires_sys.min_oca == "any") {
+                    reqs += L"OCA required";
+                } else {
+                    reqs += L"OCA >= " + i18n::utf8_to_wide(eff.requires_sys.min_oca);
+                }
             }
             if (eff.requires_sys.min_cpu != model::CpuLevel::Auto) {
                 if (!reqs.empty()) reqs += L", ";

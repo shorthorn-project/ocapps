@@ -30,6 +30,7 @@ namespace ocapps::repo_gui {
         constexpr wchar_t kMainClass[] = L"OcappsRepoMainWnd";
         constexpr wchar_t kPageClass[] = L"OcappsRepoPageWnd";
         constexpr wchar_t kPromptClass[] = L"OcappsRepoPromptDlg";
+        constexpr wchar_t kDepDlgClass[] = L"OcappsRepoDepDlg";
         constexpr wchar_t kTomlClass[] = L"OcappsRepoTomlDlg";
 
         bool is_app_themed() {
@@ -153,6 +154,123 @@ namespace ocapps::repo_gui {
                         return 0;
                     }
                     if (LOWORD(wp) == IDCANCEL && st) {
+                        st->done = true;
+                        DestroyWindow(hwnd);
+                        return 0;
+                    }
+                    break;
+                }
+                case WM_CLOSE:
+                    if (st) st->done = true;
+                    DestroyWindow(hwnd);
+                    return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        }
+
+        struct DepDlgState {
+            std::vector<std::string> known_ids;
+            model::DepSpec spec;
+            bool accepted = false;
+            bool done = false;
+            HWND cmb_id = nullptr;
+            HWND cmb_op = nullptr;
+            HWND ed_ver = nullptr;
+            HFONT font = nullptr;
+        };
+
+        LRESULT CALLBACK dep_dlg_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+            auto* st = reinterpret_cast<DepDlgState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+            switch (msg) {
+                case WM_CREATE: {
+                    auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+                    st = static_cast<DepDlgState*>(cs->lpCreateParams);
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
+
+                    auto mk = [&](const wchar_t* cls, const std::wstring& txt, DWORD style, DWORD ex, int x, int y,
+                                  int w, int h, int id) {
+                        HWND c = CreateWindowExW(ex, cls, txt.c_str(), WS_CHILD | WS_VISIBLE | style, x, y, w, h,
+                                                 hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                                 cs->hInstance, nullptr);
+                        SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), FALSE);
+                        return c;
+                    };
+
+                    mk(L"STATIC", tr(IDS_LBL_ID), 0, 0, 14, 12, 320, 18, 0);
+                    st->cmb_id = mk(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL, 0, 14, 32, 330, 180, 101);
+                    for (const auto& kid : st->known_ids) {
+                        SendMessageW(st->cmb_id, CB_ADDSTRING, 0,
+                                     reinterpret_cast<LPARAM>(utf8_to_wide(kid).c_str()));
+                    }
+                    if (!st->spec.id.empty()) {
+                        SetWindowTextW(st->cmb_id, utf8_to_wide(st->spec.id).c_str());
+                    }
+
+                    mk(L"STATIC", tr(IDS_LBL_OPERATOR), 0, 0, 14, 64, 320, 18, 0);
+                    st->cmb_op = mk(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 0,
+                                    14, 84, 130, 140, 102);
+                    const std::wstring any_v = tr(IDS_DEP_ANY_VER);
+                    SendMessageW(st->cmb_op, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(any_v.c_str()));
+                    const wchar_t* ops[] = {L">=", L"==", L">", L"<=", L"<"};
+                    for (const wchar_t* op : ops) {
+                        SendMessageW(st->cmb_op, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(op));
+                    }
+
+                    st->ed_ver = mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, 152, 84, 192, 22, 103);
+
+                    int op_sel = 0;
+                    std::string ver_init;
+                    const std::string c = trim_copy(st->spec.constraint);
+                    if (!c.empty()) {
+                        if (c.rfind(">=", 0) == 0) { op_sel = 1; ver_init = trim_copy(c.substr(2)); }
+                        else if (c.rfind("==", 0) == 0) { op_sel = 2; ver_init = trim_copy(c.substr(2)); }
+                        else if (c.rfind("<=", 0) == 0) { op_sel = 4; ver_init = trim_copy(c.substr(2)); }
+                        else if (c[0] == '>') { op_sel = 3; ver_init = trim_copy(c.substr(1)); }
+                        else if (c[0] == '<') { op_sel = 5; ver_init = trim_copy(c.substr(1)); }
+                        else { op_sel = 1; ver_init = c; }
+                    }
+                    SendMessageW(st->cmb_op, CB_SETCURSEL, op_sel, 0);
+                    SetWindowTextW(st->ed_ver, utf8_to_wide(ver_init).c_str());
+                    EnableWindow(st->ed_ver, op_sel > 0 ? TRUE : FALSE);
+
+                    mk(L"BUTTON", tr(IDS_DLG_OK), WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 186, 122, 76, 24, IDOK);
+                    mk(L"BUTTON", tr(IDS_BTN_CANCEL), WS_TABSTOP | BS_PUSHBUTTON, 0, 268, 122, 76, 24, IDCANCEL);
+                    SetFocus(st->cmb_id);
+                    return 0;
+                }
+                case WM_COMMAND: {
+                    if (!st) break;
+                    if (LOWORD(wp) == 102 && HIWORD(wp) == CBN_SELCHANGE) {
+                        const int sel = static_cast<int>(SendMessageW(st->cmb_op, CB_GETCURSEL, 0, 0));
+                        EnableWindow(st->ed_ver, sel > 0 ? TRUE : FALSE);
+                        return 0;
+                    }
+                    if (LOWORD(wp) == IDOK) {
+                        wchar_t id_buf[256]{};
+                        GetWindowTextW(st->cmb_id, id_buf, 256);
+                        const std::string id_u8 = trim_copy(wide_to_utf8(id_buf));
+                        if (!is_valid_id(id_u8)) {
+                            MessageBoxW(hwnd, tr(IDS_MSG_INVALID_ID).c_str(), tr(IDS_DLG_DEP_TITLE).c_str(),
+                                        MB_ICONWARNING);
+                            return 0;
+                        }
+                        st->spec.id = id_u8;
+                        const int op_sel = static_cast<int>(SendMessageW(st->cmb_op, CB_GETCURSEL, 0, 0));
+                        wchar_t ver_buf[128]{};
+                        GetWindowTextW(st->ed_ver, ver_buf, 128);
+                        const std::string ver_u8 = trim_copy(wide_to_utf8(ver_buf));
+                        static constexpr const char* kOps[] = {"", ">=", "==", ">", "<=", "<"};
+                        if (op_sel > 0 && op_sel < 6 && !ver_u8.empty()) {
+                            st->spec.constraint = std::string(kOps[op_sel]) + " " + ver_u8;
+                        } else {
+                            st->spec.constraint.clear();
+                        }
+                        st->accepted = true;
+                        st->done = true;
+                        DestroyWindow(hwnd);
+                        return 0;
+                    }
+                    if (LOWORD(wp) == IDCANCEL) {
                         st->done = true;
                         DestroyWindow(hwnd);
                         return 0;
@@ -325,7 +443,9 @@ namespace ocapps::repo_gui {
                 const int cid = GetDlgCtrlID(ctrl);
                 if (cid == IDC_BLD_LBL_DETECTED) {
                     SetTextColor(hdc, RGB(0, 128, 0));
-                } else if (cid == IDC_INSP_LBL_TIP || cid == IDC_DEP_LBL_HINT || cid == IDC_INSP_LBL_DIM) {
+                } else if (cid == IDC_INSP_LBL_TIP || cid == IDC_OCA_LBL_TGT_HINT || cid == IDC_INSP_LBL_DIM) {
+                    SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT));
+                } else if (cid == IDC_BLD_DROP_LBL && app->loaded_source_text.empty()) {
                     SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT));
                 } else {
                     SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
@@ -593,6 +713,7 @@ namespace ocapps::repo_gui {
                 }
                 case WM_APP_FETCH_PROGRESS:
                 case WM_APP_FETCH_DONE:
+                case WM_APP_OCA_LATEST_DONE:
                     if (app) handle_packages_async(*app, msg, wp, lp);
                     return 0;
                 case WM_APP_INSPECT_DONE:
@@ -611,6 +732,7 @@ namespace ocapps::repo_gui {
                         app->fetch_cancel.store(true);
                         app->verify_cancel.store(true);
                         if (app->fetch_thread.joinable()) app->fetch_thread.join();
+                        if (app->oca_latest_thread.joinable()) app->oca_latest_thread.join();
                         if (app->insp_thread.joinable()) app->insp_thread.join();
                         if (app->verify_thread.joinable()) app->verify_thread.join();
                         if (app->pkg_icon_bmp) DeleteObject(app->pkg_icon_bmp);
@@ -930,6 +1052,40 @@ namespace ocapps::repo_gui {
         SetForegroundWindow(owner);
         if (st.font && st.font != GetStockObject(DEFAULT_GUI_FONT)) DeleteObject(st.font);
         if (st.accepted) val = st.val1;
+        return st.accepted;
+    }
+
+    bool prompt_dep_dialog(HWND owner, const std::vector<std::string>& known_ids, model::DepSpec& spec) {
+        DepDlgState st;
+        st.known_ids = known_ids;
+        st.spec = spec;
+        NONCLIENTMETRICSW ncm{};
+        ncm.cbSize = sizeof(ncm);
+        st.font = SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)
+            ? CreateFontIndirectW(&ncm.lfMessageFont)
+            : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+
+        RECT rc{};
+        GetWindowRect(owner, &rc);
+        const int dw = 368, dh = 192;
+        const int x = rc.left + (rc.right - rc.left - dw) / 2;
+        const int y = rc.top + (rc.bottom - rc.top - dh) / 2;
+
+        EnableWindow(owner, FALSE);
+        HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, kDepDlgClass, tr(IDS_DLG_DEP_TITLE).c_str(),
+                                   WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                                   x, y, dw, dh, owner, nullptr, GetModuleHandleW(nullptr), &st);
+        MSG m{};
+        while (!st.done && GetMessageW(&m, nullptr, 0, 0) > 0) {
+            if (!IsDialogMessageW(dlg, &m)) {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+        EnableWindow(owner, TRUE);
+        SetForegroundWindow(owner);
+        if (st.font && st.font != GetStockObject(DEFAULT_GUI_FONT)) DeleteObject(st.font);
+        if (st.accepted) spec = st.spec;
         return st.accepted;
     }
 
@@ -1333,6 +1489,15 @@ namespace ocapps::repo_gui {
         dc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
         dc.lpszClassName = kPromptClass;
         RegisterClassExW(&dc);
+
+        WNDCLASSEXW depc{};
+        depc.cbSize = sizeof(depc);
+        depc.lpfnWndProc = dep_dlg_proc;
+        depc.hInstance = app.instance;
+        depc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        depc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        depc.lpszClassName = kDepDlgClass;
+        RegisterClassExW(&depc);
 
         WNDCLASSEXW tc{};
         tc.cbSize = sizeof(tc);

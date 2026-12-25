@@ -23,6 +23,7 @@ namespace ocapps::repo_gui {
     constexpr UINT WM_APP_INSPECT_DONE   = WM_APP + 12;
     constexpr UINT WM_APP_VERIFY_ROW     = WM_APP + 13;
     constexpr UINT WM_APP_VERIFY_DONE    = WM_APP + 14;
+    constexpr UINT WM_APP_OCA_LATEST_DONE = WM_APP + 15;
 
     enum ControlId : int {
         IDC_MAIN_TAB = 1001,
@@ -81,22 +82,33 @@ namespace ocapps::repo_gui {
         IDC_BLD_CHK_REBOOT = 1167,
 
         IDC_DEP_LBL_MIN_OCA = 1180,
-        IDC_DEP_EDIT_MIN_OCA = 1181,
-        IDC_DEP_LBL_REQ = 1182,
-        IDC_DEP_EDIT_REQ = 1183,
-        IDC_DEP_LBL_OPT = 1184,
-        IDC_DEP_EDIT_OPT = 1185,
-        IDC_DEP_LBL_HINT = 1186,
+        IDC_DEP_CMB_MIN_OCA = 1181,
+        IDC_DEP_BTN_LATEST = 1182,
+        IDC_DEP_LBL_REQ = 1183,
+        IDC_DEP_LIST_REQ = 1184,
+        IDC_DEP_BTN_REQ_ADD = 1185,
+        IDC_DEP_BTN_REQ_REM = 1186,
+        IDC_DEP_LBL_OPT = 1187,
+        IDC_DEP_LIST_OPT = 1188,
+        IDC_DEP_BTN_OPT_ADD = 1189,
+        IDC_DEP_BTN_OPT_REM = 1190,
 
-        IDC_OCA_LBL_ISPOOF = 1190,
-        IDC_OCA_CMB_ISPOOF = 1191,
-        IDC_OCA_LBL_RSPOOF = 1192,
-        IDC_OCA_CMB_RSPOOF = 1193,
-        IDC_OCA_CHK_WINED3D = 1194,
-        IDC_OCA_LBL_LAYERS = 1195,
-        IDC_OCA_EDIT_LAYERS = 1196,
-        IDC_OCA_LBL_TARGETS = 1197,
-        IDC_OCA_EDIT_TARGETS = 1198,
+        IDC_OCA_LBL_ISPOOF = 1191,
+        IDC_OCA_CMB_ISPOOF = 1192,
+        IDC_OCA_LBL_RSPOOF = 1193,
+        IDC_OCA_CMB_RSPOOF = 1194,
+        IDC_OCA_CHK_WINED3D = 1195,
+        IDC_OCA_LBL_LAYERS = 1196,
+        IDC_OCA_LIST_LAYERS = 1197,
+        IDC_OCA_CMB_LAYER = 1198,
+        IDC_OCA_BTN_LAYER_ADD = 1199,
+        IDC_OCA_BTN_LAYER_REM = 1200,
+        IDC_OCA_LBL_TARGETS = 1201,
+        IDC_OCA_LIST_TARGETS = 1202,
+        IDC_OCA_BTN_TGT_ADD = 1203,
+        IDC_OCA_BTN_TGT_BROWSE = 1204,
+        IDC_OCA_BTN_TGT_REM = 1205,
+        IDC_OCA_LBL_TGT_HINT = 1206,
 
         IDC_SS_LIST = 1210,
         IDC_SS_PREVIEW = 1211,
@@ -171,12 +183,19 @@ namespace ocapps::repo_gui {
         bool ok = false;
         bool cancelled = false;
         std::string url;
+        std::string filename;
+        int64_t file_size = -1;
         std::string sha256;
         std::string error;
         pe::InstallerType installer_type = pe::InstallerType::UNKNOWN;
         inspect::BinaryReport report;
         icon_extract::RgbaBitmap icon;
         bool has_icon = false;
+    };
+
+    struct OcaLatestMsg {
+        bool ok = false;
+        std::string version;
     };
 
     struct InspectResultMsg {
@@ -249,10 +268,14 @@ namespace ocapps::repo_gui {
         HBITMAP pkg_icon_bmp = nullptr;
         HBITMAP ss_preview_bmp = nullptr;
         std::wstring detected_inst_text;
+        std::wstring loaded_source_text;
 
         std::atomic<bool> fetch_running{false};
         std::atomic<bool> fetch_cancel{false};
         std::thread fetch_thread;
+
+        std::atomic<bool> oca_latest_running{false};
+        std::thread oca_latest_thread;
 
         std::filesystem::path insp_path;
         InspectResultMsg insp_last;
@@ -309,6 +332,7 @@ namespace ocapps::repo_gui {
                                   const std::wstring& lbl2, std::wstring& val1, std::wstring& val2,
                                   bool second_optional = false);
     bool prompt_one_field_dialog(HWND owner, const std::wstring& title, const std::wstring& lbl, std::wstring& val);
+    bool prompt_dep_dialog(HWND owner, const std::vector<std::string>& known_ids, model::DepSpec& spec);
     void show_toml_preview_dialog(HWND owner, const std::wstring& title, const std::string& text);
 
     void create_packages_tab(RepoApp& app);

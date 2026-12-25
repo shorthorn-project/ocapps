@@ -90,6 +90,19 @@
 #define IDS_BTN_DOWN                222
 #define IDS_BTN_REMOVE              223
 #define IDS_BTN_VIEW_TOML           224
+#define IDS_BTN_LATEST              225
+#define IDS_BTN_ADD                 226
+#define IDS_BTN_ADD_INLINE          227
+#define IDS_HINT_TARGETS            228
+#define IDS_LOADED_FILE_FMT         229
+#define IDS_FETCHED_FILE_FMT        326
+#define IDS_DLG_DEP_TITLE           327
+#define IDS_LBL_OPERATOR            328
+#define IDS_DEP_ANY_VER             329
+#define IDS_SB_OCA_LATEST_OK        330
+#define IDS_SB_OCA_LATEST_FAIL      331
+#define IDS_DLG_ADD_TARGET_TITLE    332
+#define IDS_LBL_TARGET_EXE          333
 
 #define IDS_LBL_TARGET_PATH         230
 #define IDS_BTN_BROWSE              231

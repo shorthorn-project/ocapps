@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "ocapps/core/oca_releases.hpp"
 #include "ocapps/core/parser.hpp"
 #include "ocapps/core/utils.hpp"
 #include "ocapps/gui/i18n.hpp"
@@ -55,8 +56,105 @@ namespace ocapps::repo_gui {
         };
 
         constexpr const wchar_t* kSpoofPresets[] = {
-            L"", L"win7sp1", L"win8", L"win81", L"win10_1809", L"win10_22h2", L"win11",
+            L"",          L"win2000",   L"winxp",      L"winxp_sp2",  L"winxp_sp3", L"win2003",
+            L"vista",     L"vista_sp1", L"vista_sp2",  L"win7",       L"win7_sp1",  L"win8",
+            L"win81",     L"win10",     L"win10_1809", L"win10_22h2", L"win11",
         };
+
+        constexpr const wchar_t* kMinOcaPresets[] = {
+            L"", L"installed", L"3.0.0", L"3.1.0", L"4.0.0", L"4.0.10", L"4.6.0", L"4.7.0",
+        };
+
+        constexpr const wchar_t* kLayerPresets[] = {
+            L"RUNASADMIN", L"HIGHDPIAWARE", L"DISABLETHEMES", L"DWM8And16BitMitigation",
+            L"256COLOR",   L"640X480",      L"WIN7RTM",       L"WINXPSP3",
+            L"WIN2000",    L"VISTARTM",     L"DISABLEDWM",
+        };
+
+        std::vector<model::DepSpec>& active_req_deps(RepoApp& app) {
+            if (app.edit_pkg.has_arch_variants()) {
+                auto& slot = (app.active_arch == model::Arch::X64) ? app.edit_pkg.arch_x64 : app.edit_pkg.arch_x86;
+                if (!slot) slot.emplace();
+                return slot->deps;
+            }
+            return app.edit_pkg.deps;
+        }
+
+        std::vector<model::DepSpec>& active_opt_deps(RepoApp& app) {
+            if (app.edit_pkg.has_arch_variants()) {
+                auto& slot = (app.active_arch == model::Arch::X64) ? app.edit_pkg.arch_x64 : app.edit_pkg.arch_x86;
+                if (!slot) slot.emplace();
+                return slot->optional_deps;
+            }
+            return app.edit_pkg.optional_deps;
+        }
+
+        std::vector<std::string>& active_oca_targets(RepoApp& app) {
+            if (app.edit_pkg.has_arch_variants()) {
+                auto& slot = (app.active_arch == model::Arch::X64) ? app.edit_pkg.arch_x64 : app.edit_pkg.arch_x86;
+                if (!slot) slot.emplace();
+                return slot->oca_targets;
+            }
+            return app.edit_pkg.oca.targets;
+        }
+
+        std::string format_dep_spec(const model::DepSpec& d) {
+            return d.constraint.empty() ? d.id : (d.id + " " + d.constraint);
+        }
+
+        std::vector<std::string> collect_known_pkg_ids(const RepoApp& app) {
+            std::vector<std::string> out;
+            auto add_unique = [&](const std::string& id) {
+                if (id.empty() || id == app.edit_pkg.id) return;
+                if (std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+            };
+            for (const auto& cat : app.categories) {
+                for (const auto& pkg : cat.packages) add_unique(pkg.id);
+            }
+            for (const char* rt : {"vcredist", "dxweb", "dotnet40", "dotnet48"}) add_unique(rt);
+            return out;
+        }
+
+        void populate_dep_listbox(HWND lb, const std::vector<model::DepSpec>& list) {
+            SendMessageW(lb, LB_RESETCONTENT, 0, 0);
+            for (const auto& d : list) {
+                const std::wstring s = utf8_to_wide(format_dep_spec(d));
+                SendMessageW(lb, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s.c_str()));
+            }
+        }
+
+        void populate_str_listbox(HWND lb, const std::vector<std::string>& list) {
+            SendMessageW(lb, LB_RESETCONTENT, 0, 0);
+            for (const auto& item : list) {
+                const std::wstring s = utf8_to_wide(item);
+                SendMessageW(lb, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s.c_str()));
+            }
+        }
+
+        void refresh_deps_and_oca_lists(RepoApp& app) {
+            HWND p = app.page_packages;
+            if (!app.has_edit_pkg) {
+                SendDlgItemMessageW(p, IDC_DEP_LIST_REQ, LB_RESETCONTENT, 0, 0);
+                SendDlgItemMessageW(p, IDC_DEP_LIST_OPT, LB_RESETCONTENT, 0, 0);
+                SendDlgItemMessageW(p, IDC_OCA_LIST_LAYERS, LB_RESETCONTENT, 0, 0);
+                SendDlgItemMessageW(p, IDC_OCA_LIST_TARGETS, LB_RESETCONTENT, 0, 0);
+                return;
+            }
+            populate_dep_listbox(GetDlgItem(p, IDC_DEP_LIST_REQ), active_req_deps(app));
+            populate_dep_listbox(GetDlgItem(p, IDC_DEP_LIST_OPT), active_opt_deps(app));
+            populate_str_listbox(GetDlgItem(p, IDC_OCA_LIST_LAYERS), app.edit_pkg.oca.layers);
+            populate_str_listbox(GetDlgItem(p, IDC_OCA_LIST_TARGETS), active_oca_targets(app));
+        }
+
+        void update_drop_bar_text(RepoApp& app) {
+            HWND lbl = GetDlgItem(app.page_packages, IDC_BLD_DROP_LBL);
+            if (!lbl) return;
+            const bool has_src = !app.loaded_source_text.empty();
+            const std::wstring txt = has_src ? app.loaded_source_text : tr(IDS_DROP_HINT);
+            SendMessageW(lbl, WM_SETFONT, reinterpret_cast<WPARAM>(has_src ? app.font_bold : app.font), FALSE);
+            SetWindowTextW(lbl, txt.c_str());
+            InvalidateRect(lbl, nullptr, TRUE);
+        }
 
         HWND mk(HWND parent, HINSTANCE inst, HFONT font, const wchar_t* cls, const std::wstring& text,
                 DWORD style, DWORD ex, int id) {
@@ -160,15 +258,18 @@ namespace ocapps::repo_gui {
             sw(IDC_BLD_BTN_REM_ARCH, st == 0 && multi);
 
             const int dep_ids[] = {
-                IDC_DEP_LBL_MIN_OCA, IDC_DEP_EDIT_MIN_OCA, IDC_DEP_LBL_REQ, IDC_DEP_EDIT_REQ,
-                IDC_DEP_LBL_OPT, IDC_DEP_EDIT_OPT, IDC_DEP_LBL_HINT
+                IDC_DEP_LBL_MIN_OCA, IDC_DEP_CMB_MIN_OCA, IDC_DEP_BTN_LATEST,
+                IDC_DEP_LBL_REQ, IDC_DEP_LIST_REQ, IDC_DEP_BTN_REQ_ADD, IDC_DEP_BTN_REQ_REM,
+                IDC_DEP_LBL_OPT, IDC_DEP_LIST_OPT, IDC_DEP_BTN_OPT_ADD, IDC_DEP_BTN_OPT_REM
             };
             for (int id : dep_ids) sw(id, st == 1);
 
             const int oca_ids[] = {
                 IDC_OCA_LBL_ISPOOF, IDC_OCA_CMB_ISPOOF, IDC_OCA_LBL_RSPOOF, IDC_OCA_CMB_RSPOOF,
-                IDC_OCA_CHK_WINED3D, IDC_OCA_LBL_LAYERS, IDC_OCA_EDIT_LAYERS,
-                IDC_OCA_LBL_TARGETS, IDC_OCA_EDIT_TARGETS
+                IDC_OCA_CHK_WINED3D,
+                IDC_OCA_LBL_LAYERS, IDC_OCA_LIST_LAYERS, IDC_OCA_CMB_LAYER, IDC_OCA_BTN_LAYER_ADD, IDC_OCA_BTN_LAYER_REM,
+                IDC_OCA_LBL_TARGETS, IDC_OCA_LIST_TARGETS, IDC_OCA_BTN_TGT_ADD, IDC_OCA_BTN_TGT_BROWSE,
+                IDC_OCA_BTN_TGT_REM, IDC_OCA_LBL_TGT_HINT
             };
             for (int id : oca_ids) sw(id, st == 2);
 
@@ -192,9 +293,12 @@ namespace ocapps::repo_gui {
                 IDC_BLD_EDIT_URL, IDC_BLD_BTN_FETCH, IDC_BLD_EDIT_SHA, IDC_BLD_BTN_HASH,
                 IDC_BLD_CMB_TYPE, IDC_BLD_EDIT_OPTS, IDC_BLD_CMB_CPU, IDC_BLD_EDIT_INSTDIR,
                 IDC_BLD_EDIT_DREG, IDC_BLD_EDIT_DFILE, IDC_BLD_CHK_REBOOT,
-                IDC_DEP_EDIT_MIN_OCA, IDC_DEP_EDIT_REQ, IDC_DEP_EDIT_OPT,
+                IDC_DEP_CMB_MIN_OCA, IDC_DEP_BTN_LATEST,
+                IDC_DEP_LIST_REQ, IDC_DEP_BTN_REQ_ADD, IDC_DEP_BTN_REQ_REM,
+                IDC_DEP_LIST_OPT, IDC_DEP_BTN_OPT_ADD, IDC_DEP_BTN_OPT_REM,
                 IDC_OCA_CMB_ISPOOF, IDC_OCA_CMB_RSPOOF, IDC_OCA_CHK_WINED3D,
-                IDC_OCA_EDIT_LAYERS, IDC_OCA_EDIT_TARGETS,
+                IDC_OCA_LIST_LAYERS, IDC_OCA_CMB_LAYER, IDC_OCA_BTN_LAYER_ADD, IDC_OCA_BTN_LAYER_REM,
+                IDC_OCA_LIST_TARGETS, IDC_OCA_BTN_TGT_ADD, IDC_OCA_BTN_TGT_BROWSE, IDC_OCA_BTN_TGT_REM,
                 IDC_SS_LIST, IDC_SS_BTN_ADD_FILE, IDC_SS_BTN_ADD_URL, IDC_SS_BTN_UP,
                 IDC_SS_BTN_DOWN, IDC_SS_BTN_REMOVE, IDC_SS_BTN_TOML,
                 IDC_PKG_BTN_REVERT, IDC_PKG_BTN_SAVE
@@ -249,9 +353,6 @@ namespace ocapps::repo_gui {
                     set_edit_utf8(p, IDC_BLD_EDIT_INSTDIR, slot->install_dir);
                     set_edit_utf8(p, IDC_BLD_EDIT_DREG, slot->detect_reg);
                     set_edit_utf8(p, IDC_BLD_EDIT_DFILE, slot->detect_file);
-                    set_edit_utf8(p, IDC_DEP_EDIT_REQ, deps_to_csv(slot->deps));
-                    set_edit_utf8(p, IDC_DEP_EDIT_OPT, deps_to_csv(slot->optional_deps));
-                    set_edit_utf8(p, IDC_OCA_EDIT_TARGETS, join_csv(slot->oca_targets));
                 }
             } else {
                 set_edit_utf8(p, IDC_BLD_EDIT_URL, app.edit_pkg.url);
@@ -262,10 +363,9 @@ namespace ocapps::repo_gui {
                 set_edit_utf8(p, IDC_BLD_EDIT_INSTDIR, app.edit_pkg.install_dir);
                 set_edit_utf8(p, IDC_BLD_EDIT_DREG, app.edit_pkg.detect_reg);
                 set_edit_utf8(p, IDC_BLD_EDIT_DFILE, app.edit_pkg.detect_file);
-                set_edit_utf8(p, IDC_DEP_EDIT_REQ, deps_to_csv(app.edit_pkg.deps));
-                set_edit_utf8(p, IDC_DEP_EDIT_OPT, deps_to_csv(app.edit_pkg.optional_deps));
-                set_edit_utf8(p, IDC_OCA_EDIT_TARGETS, join_csv(app.edit_pkg.oca.targets));
             }
+            refresh_deps_and_oca_lists(app);
+            update_drop_bar_text(app);
             SetDlgItemTextW(p, IDC_BLD_LBL_DETECTED, app.detected_inst_text.c_str());
             app.syncing_ui = false;
         }
@@ -278,11 +378,10 @@ namespace ocapps::repo_gui {
             app.edit_pkg.name = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_NAME));
             app.edit_pkg.description = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_DESC));
             app.edit_pkg.reboot = (IsDlgButtonChecked(p, IDC_BLD_CHK_REBOOT) == BST_CHECKED);
-            app.edit_pkg.requires_sys.min_oca = trim_copy(get_edit_utf8(p, IDC_DEP_EDIT_MIN_OCA));
+            app.edit_pkg.requires_sys.min_oca = trim_copy(get_edit_utf8(p, IDC_DEP_CMB_MIN_OCA));
             app.edit_pkg.oca.installer_spoof = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_ISPOOF));
             app.edit_pkg.oca.spoof = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_RSPOOF));
             app.edit_pkg.oca.wined3d = (IsDlgButtonChecked(p, IDC_OCA_CHK_WINED3D) == BST_CHECKED);
-            app.edit_pkg.oca.layers = split_csv(get_edit_utf8(p, IDC_OCA_EDIT_LAYERS));
 
             const int ti = static_cast<int>(SendDlgItemMessageW(p, IDC_BLD_CMB_TYPE, CB_GETCURSEL, 0, 0));
             const int ci = static_cast<int>(SendDlgItemMessageW(p, IDC_BLD_CMB_CPU, CB_GETCURSEL, 0, 0));
@@ -302,9 +401,6 @@ namespace ocapps::repo_gui {
                 slot->install_dir = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_INSTDIR));
                 slot->detect_reg = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DREG));
                 slot->detect_file = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DFILE));
-                slot->deps = csv_to_deps(get_edit_utf8(p, IDC_DEP_EDIT_REQ));
-                slot->optional_deps = csv_to_deps(get_edit_utf8(p, IDC_DEP_EDIT_OPT));
-                slot->oca_targets = split_csv(get_edit_utf8(p, IDC_OCA_EDIT_TARGETS));
             } else {
                 app.edit_pkg.url = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_URL));
                 app.edit_pkg.sha256 = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_SHA));
@@ -314,9 +410,6 @@ namespace ocapps::repo_gui {
                 app.edit_pkg.install_dir = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_INSTDIR));
                 app.edit_pkg.detect_reg = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DREG));
                 app.edit_pkg.detect_file = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DFILE));
-                app.edit_pkg.deps = csv_to_deps(get_edit_utf8(p, IDC_DEP_EDIT_REQ));
-                app.edit_pkg.optional_deps = csv_to_deps(get_edit_utf8(p, IDC_DEP_EDIT_OPT));
-                app.edit_pkg.oca.targets = split_csv(get_edit_utf8(p, IDC_OCA_EDIT_TARGETS));
             }
         }
 
@@ -348,16 +441,15 @@ namespace ocapps::repo_gui {
                 set_edit_utf8(p, IDC_BLD_EDIT_INSTDIR, "");
                 set_edit_utf8(p, IDC_BLD_EDIT_DREG, "");
                 set_edit_utf8(p, IDC_BLD_EDIT_DFILE, "");
-                set_edit_utf8(p, IDC_DEP_EDIT_MIN_OCA, "");
-                set_edit_utf8(p, IDC_DEP_EDIT_REQ, "");
-                set_edit_utf8(p, IDC_DEP_EDIT_OPT, "");
+                set_edit_utf8(p, IDC_DEP_CMB_MIN_OCA, "");
                 set_edit_utf8(p, IDC_OCA_CMB_ISPOOF, "");
                 set_edit_utf8(p, IDC_OCA_CMB_RSPOOF, "");
-                set_edit_utf8(p, IDC_OCA_EDIT_LAYERS, "");
-                set_edit_utf8(p, IDC_OCA_EDIT_TARGETS, "");
                 CheckDlgButton(p, IDC_BLD_CHK_REBOOT, BST_UNCHECKED);
                 CheckDlgButton(p, IDC_OCA_CHK_WINED3D, BST_UNCHECKED);
                 SetDlgItemTextW(p, IDC_BLD_LBL_DETECTED, L"");
+                app.loaded_source_text.clear();
+                update_drop_bar_text(app);
+                refresh_deps_and_oca_lists(app);
                 update_icon_preview(app);
                 populate_screenshots_list(app);
                 app.syncing_ui = false;
@@ -381,11 +473,10 @@ namespace ocapps::repo_gui {
             SendMessageW(cmb_cat, CB_SETCURSEL, cur_cat_idx, 0);
 
             CheckDlgButton(p, IDC_BLD_CHK_REBOOT, app.edit_pkg.reboot ? BST_CHECKED : BST_UNCHECKED);
-            set_edit_utf8(p, IDC_DEP_EDIT_MIN_OCA, app.edit_pkg.requires_sys.min_oca);
+            set_edit_utf8(p, IDC_DEP_CMB_MIN_OCA, app.edit_pkg.requires_sys.min_oca);
             set_edit_utf8(p, IDC_OCA_CMB_ISPOOF, app.edit_pkg.oca.installer_spoof);
             set_edit_utf8(p, IDC_OCA_CMB_RSPOOF, app.edit_pkg.oca.spoof);
             CheckDlgButton(p, IDC_OCA_CHK_WINED3D, app.edit_pkg.oca.wined3d ? BST_CHECKED : BST_UNCHECKED);
-            set_edit_utf8(p, IDC_OCA_EDIT_LAYERS, join_csv(app.edit_pkg.oca.layers));
 
             if (app.edit_pkg.has_arch_variants()) {
                 app.active_arch = app.edit_pkg.arch_x64 ? model::Arch::X64 : model::Arch::X86;
@@ -600,14 +691,23 @@ namespace ocapps::repo_gui {
         mk(p, hi, f, L"BUTTON", tr(IDS_CHK_REBOOT), WS_TABSTOP | BS_AUTOCHECKBOX, 0, IDC_BLD_CHK_REBOOT);
 
         mk(p, hi, f, L"STATIC", tr(IDS_LBL_MIN_OCA), SS_CENTERIMAGE, 0, IDC_DEP_LBL_MIN_OCA);
-        mk(p, hi, f, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, IDC_DEP_EDIT_MIN_OCA);
+        HWND cmoca = mk(p, hi, f, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL, 0, IDC_DEP_CMB_MIN_OCA);
+        for (const wchar_t* mv : kMinOcaPresets) {
+            SendMessageW(cmoca, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(mv));
+        }
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_LATEST), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_DEP_BTN_LATEST);
+
         mk(p, hi, f, L"STATIC", tr(IDS_LBL_REQ_DEPS), 0, 0, IDC_DEP_LBL_REQ);
-        mk(p, hi, f, L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL,
-           WS_EX_CLIENTEDGE, IDC_DEP_EDIT_REQ);
+        mk(p, hi, f, L"LISTBOX", L"", WS_TABSTOP | LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
+           WS_EX_CLIENTEDGE, IDC_DEP_LIST_REQ);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_ADD), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_DEP_BTN_REQ_ADD);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_REMOVE), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_DEP_BTN_REQ_REM);
+
         mk(p, hi, f, L"STATIC", tr(IDS_LBL_OPT_DEPS), 0, 0, IDC_DEP_LBL_OPT);
-        mk(p, hi, f, L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL,
-           WS_EX_CLIENTEDGE, IDC_DEP_EDIT_OPT);
-        mk(p, hi, f, L"STATIC", tr(IDS_HINT_DEPS_CSV), 0, 0, IDC_DEP_LBL_HINT);
+        mk(p, hi, f, L"LISTBOX", L"", WS_TABSTOP | LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
+           WS_EX_CLIENTEDGE, IDC_DEP_LIST_OPT);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_ADD), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_DEP_BTN_OPT_ADD);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_REMOVE), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_DEP_BTN_OPT_REM);
 
         mk(p, hi, f, L"STATIC", tr(IDS_LBL_INST_SPOOF), SS_CENTERIMAGE, 0, IDC_OCA_LBL_ISPOOF);
         HWND cis = mk(p, hi, f, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL, 0, IDC_OCA_CMB_ISPOOF);
@@ -618,10 +718,25 @@ namespace ocapps::repo_gui {
             SendMessageW(crs, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(sp));
         }
         mk(p, hi, f, L"BUTTON", tr(IDS_CHK_WINED3D), WS_TABSTOP | BS_AUTOCHECKBOX, 0, IDC_OCA_CHK_WINED3D);
-        mk(p, hi, f, L"STATIC", tr(IDS_LBL_LAYERS), SS_CENTERIMAGE, 0, IDC_OCA_LBL_LAYERS);
-        mk(p, hi, f, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, IDC_OCA_EDIT_LAYERS);
-        mk(p, hi, f, L"STATIC", tr(IDS_LBL_TARGETS), SS_CENTERIMAGE, 0, IDC_OCA_LBL_TARGETS);
-        mk(p, hi, f, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, IDC_OCA_EDIT_TARGETS);
+
+        mk(p, hi, f, L"STATIC", tr(IDS_LBL_LAYERS), 0, 0, IDC_OCA_LBL_LAYERS);
+        mk(p, hi, f, L"LISTBOX", L"", WS_TABSTOP | LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
+           WS_EX_CLIENTEDGE, IDC_OCA_LIST_LAYERS);
+        HWND clayer = mk(p, hi, f, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL, 0, IDC_OCA_CMB_LAYER);
+        for (const wchar_t* lp : kLayerPresets) {
+            SendMessageW(clayer, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(lp));
+        }
+        SendMessageW(clayer, CB_SETCURSEL, 0, 0);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_ADD_INLINE), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_OCA_BTN_LAYER_ADD);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_REMOVE), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_OCA_BTN_LAYER_REM);
+
+        mk(p, hi, f, L"STATIC", tr(IDS_LBL_TARGETS), 0, 0, IDC_OCA_LBL_TARGETS);
+        mk(p, hi, f, L"LISTBOX", L"", WS_TABSTOP | LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
+           WS_EX_CLIENTEDGE, IDC_OCA_LIST_TARGETS);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_ADD), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_OCA_BTN_TGT_ADD);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_BROWSE), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_OCA_BTN_TGT_BROWSE);
+        mk(p, hi, f, L"BUTTON", tr(IDS_BTN_REMOVE), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_OCA_BTN_TGT_REM);
+        mk(p, hi, f, L"STATIC", tr(IDS_HINT_TARGETS), SS_NOPREFIX, 0, IDC_OCA_LBL_TGT_HINT);
 
         mk(p, hi, f, L"LISTBOX", L"", WS_TABSTOP | LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
            WS_EX_CLIENTEDGE, IDC_SS_LIST);
@@ -768,24 +883,59 @@ namespace ocapps::repo_gui {
         MoveWindow(GetDlgItem(p, IDC_BLD_LBL_DFILE), sx, y, lw, 21, TRUE);
         MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_DFILE), sx + lw + 4, y, std::max(80, sw - lw - 4), 21, TRUE);
 
-        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_MIN_OCA), sx, sy, 130, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_MIN_OCA), sx + 134, sy, 130, 22, TRUE);
-        const int dep_h = std::max(40, (sh - 96) / 2);
-        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_REQ), sx, sy + 28, sw, 18, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_REQ), sx, sy + 48, sw, dep_h, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_OPT), sx, sy + 54 + dep_h, sw, 18, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_OPT), sx, sy + 74 + dep_h, sw, dep_h, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_HINT), sx, sy + 78 + dep_h * 2, sw, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_MIN_OCA), sx, sy, 126, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_CMB_MIN_OCA), sx + 130, sy, 134, 180, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_BTN_LATEST), sx + 270, sy - 1, 88, 24, TRUE);
 
-        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_ISPOOF), sx, sy, 145, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_ISPOOF), sx + 150, sy, std::min(180, std::max(80, sw - 150)), 160, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_RSPOOF), sx, sy + 28, 145, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_RSPOOF), sx + 150, sy + 28, std::min(180, std::max(80, sw - 150)), 160, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_CHK_WINED3D), sx + 150, sy + 56, std::max(120, sw - 150), 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_LAYERS), sx, sy + 86, 145, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_EDIT_LAYERS), sx + 150, sy + 86, std::max(80, sw - 150), 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_TARGETS), sx, sy + 116, 145, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_EDIT_TARGETS), sx + 150, sy + 116, std::max(80, sw - 150), 22, TRUE);
+        const int col_gap = 12;
+        const int dep_col_w = std::max(100, (sw - col_gap) / 2);
+        const int dep_list_y = sy + 52;
+        const int dep_list_h = std::max(60, sh - 86);
+        const int dep_btn_y = dep_list_y + dep_list_h + 6;
+        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_REQ), sx, sy + 32, dep_col_w, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_LIST_REQ), sx, dep_list_y, dep_col_w, dep_list_h, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_BTN_REQ_ADD), sx, dep_btn_y, 88, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_BTN_REQ_REM), sx + 94, dep_btn_y, 76, 24, TRUE);
+
+        const int rx_dep = sx + dep_col_w + col_gap;
+        const int dep_col2_w = std::max(100, sw - dep_col_w - col_gap);
+        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_OPT), rx_dep, sy + 32, dep_col2_w, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_LIST_OPT), rx_dep, dep_list_y, dep_col2_w, dep_list_h, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_BTN_OPT_ADD), rx_dep, dep_btn_y, 88, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_BTN_OPT_REM), rx_dep + 94, dep_btn_y, 76, 24, TRUE);
+
+        const int sp_lbl_w = (sw < 480) ? 100 : 114;
+        const int sp_cmb_w = std::min(148, std::max(84, (sw - sp_lbl_w * 2 - 20) / 2));
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_ISPOOF), sx, sy, sp_lbl_w, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_ISPOOF), sx + sp_lbl_w + 4, sy, sp_cmb_w, 200, TRUE);
+        const int rsp_x = sx + sp_lbl_w + sp_cmb_w + 14;
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_RSPOOF), rsp_x, sy, sp_lbl_w, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_RSPOOF), rsp_x + sp_lbl_w + 4, sy,
+                   std::max(80, std::min(sp_cmb_w, sx + sw - (rsp_x + sp_lbl_w + 4))), 200, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_CHK_WINED3D), sx, sy + 28, 220, 22, TRUE);
+
+        const int oca_top_y = sy + 56;
+        const int oca_col1_w = std::max(150, (sw - col_gap) * 46 / 100);
+        const int oca_col2_x = sx + oca_col1_w + col_gap;
+        const int oca_col2_w = std::max(150, sw - oca_col1_w - col_gap);
+        const int oca_list_h = std::max(54, sh - 126);
+        const int oca_row_y = oca_top_y + 20 + oca_list_h + 6;
+
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_LAYERS), sx, oca_top_y, oca_col1_w, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_LIST_LAYERS), sx, oca_top_y + 20, oca_col1_w, oca_list_h, TRUE);
+        const int lbtn_w = 68;
+        const int lrem_w = 66;
+        const int lcmb_w = std::max(60, oca_col1_w - lbtn_w - lrem_w - 8);
+        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_LAYER), sx, oca_row_y, lcmb_w, 180, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_BTN_LAYER_ADD), sx + lcmb_w + 4, oca_row_y - 1, lbtn_w, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_BTN_LAYER_REM), sx + lcmb_w + lbtn_w + 8, oca_row_y - 1, lrem_w, 24, TRUE);
+
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_TARGETS), oca_col2_x, oca_top_y, oca_col2_w, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_LIST_TARGETS), oca_col2_x, oca_top_y + 20, oca_col2_w, oca_list_h, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_BTN_TGT_ADD), oca_col2_x, oca_row_y - 1, 82, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_BTN_TGT_BROWSE), oca_col2_x + 86, oca_row_y - 1, 76, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_BTN_TGT_REM), oca_col2_x + 166, oca_row_y - 1, 72, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_TGT_HINT), sx, oca_row_y + 28, sw, 18, TRUE);
 
         const int ss_lw = std::max(120, sw * 50 / 100);
         const int ss_lh = std::max(80, sh - 32);
@@ -837,7 +987,7 @@ namespace ocapps::repo_gui {
         SetDlgItemTextW(p, IDC_BLD_RAD_MULTI, tr(IDS_RAD_MULTIARCH).c_str());
         SetDlgItemTextW(p, IDC_BLD_BTN_ADD_ARCH, tr(IDS_BTN_ADD_ARCH).c_str());
         SetDlgItemTextW(p, IDC_BLD_BTN_REM_ARCH, tr(IDS_BTN_REM_ARCH).c_str());
-        SetDlgItemTextW(p, IDC_BLD_DROP_LBL, tr(IDS_DROP_HINT).c_str());
+        update_drop_bar_text(app);
         SetDlgItemTextW(p, IDC_BLD_BTN_BROWSE, tr(IDS_BTN_BROWSE_FILE).c_str());
         SetDlgItemTextW(p, IDC_BLD_LBL_URL, tr(IDS_LBL_URL).c_str());
         SetDlgItemTextW(p, IDC_BLD_BTN_FETCH, (app.fetch_running.load() ? tr(IDS_BTN_CANCEL) : tr(IDS_BTN_FETCH_INSPECT)).c_str());
@@ -852,15 +1002,25 @@ namespace ocapps::repo_gui {
         SetDlgItemTextW(p, IDC_BLD_CHK_REBOOT, tr(IDS_CHK_REBOOT).c_str());
 
         SetDlgItemTextW(p, IDC_DEP_LBL_MIN_OCA, tr(IDS_LBL_MIN_OCA).c_str());
+        SetDlgItemTextW(p, IDC_DEP_BTN_LATEST, tr(IDS_BTN_LATEST).c_str());
         SetDlgItemTextW(p, IDC_DEP_LBL_REQ, tr(IDS_LBL_REQ_DEPS).c_str());
+        SetDlgItemTextW(p, IDC_DEP_BTN_REQ_ADD, tr(IDS_BTN_ADD).c_str());
+        SetDlgItemTextW(p, IDC_DEP_BTN_REQ_REM, tr(IDS_BTN_REMOVE).c_str());
         SetDlgItemTextW(p, IDC_DEP_LBL_OPT, tr(IDS_LBL_OPT_DEPS).c_str());
-        SetDlgItemTextW(p, IDC_DEP_LBL_HINT, tr(IDS_HINT_DEPS_CSV).c_str());
+        SetDlgItemTextW(p, IDC_DEP_BTN_OPT_ADD, tr(IDS_BTN_ADD).c_str());
+        SetDlgItemTextW(p, IDC_DEP_BTN_OPT_REM, tr(IDS_BTN_REMOVE).c_str());
 
         SetDlgItemTextW(p, IDC_OCA_LBL_ISPOOF, tr(IDS_LBL_INST_SPOOF).c_str());
         SetDlgItemTextW(p, IDC_OCA_LBL_RSPOOF, tr(IDS_LBL_RUN_SPOOF).c_str());
         SetDlgItemTextW(p, IDC_OCA_CHK_WINED3D, tr(IDS_CHK_WINED3D).c_str());
         SetDlgItemTextW(p, IDC_OCA_LBL_LAYERS, tr(IDS_LBL_LAYERS).c_str());
+        SetDlgItemTextW(p, IDC_OCA_BTN_LAYER_ADD, tr(IDS_BTN_ADD_INLINE).c_str());
+        SetDlgItemTextW(p, IDC_OCA_BTN_LAYER_REM, tr(IDS_BTN_REMOVE).c_str());
         SetDlgItemTextW(p, IDC_OCA_LBL_TARGETS, tr(IDS_LBL_TARGETS).c_str());
+        SetDlgItemTextW(p, IDC_OCA_BTN_TGT_ADD, tr(IDS_BTN_ADD).c_str());
+        SetDlgItemTextW(p, IDC_OCA_BTN_TGT_BROWSE, tr(IDS_BTN_BROWSE).c_str());
+        SetDlgItemTextW(p, IDC_OCA_BTN_TGT_REM, tr(IDS_BTN_REMOVE).c_str());
+        SetDlgItemTextW(p, IDC_OCA_LBL_TGT_HINT, tr(IDS_HINT_TARGETS).c_str());
 
         SetDlgItemTextW(p, IDC_SS_BTN_ADD_FILE, tr(IDS_BTN_ADD_FILE).c_str());
         SetDlgItemTextW(p, IDC_SS_BTN_ADD_URL, tr(IDS_BTN_ADD_URL).c_str());
@@ -989,6 +1149,7 @@ namespace ocapps::repo_gui {
         app.has_edit_pkg = true;
         app.pkg_dirty = false;
         app.detected_inst_text.clear();
+        app.loaded_source_text.clear();
         push_edit_pkg_to_ui(app);
         app.update_title();
     }
@@ -1130,6 +1291,10 @@ namespace ocapps::repo_gui {
             do_icon();
         }
 
+        std::error_code sz_ec;
+        const int64_t fsz = fs::is_regular_file(file, sz_ec) ? static_cast<int64_t>(fs::file_size(file, sz_ec)) : -1;
+        app.loaded_source_text = tr_fmt(IDS_LOADED_FILE_FMT, {file.filename().wstring(), format_bytes_human(fsz)});
+
         push_active_build_to_ui(app);
         mark_dirty(app);
         app.update_status_bar(tr_fmt(IDS_SB_INSPECTED, {file.filename().wstring()}));
@@ -1211,6 +1376,7 @@ namespace ocapps::repo_gui {
 
             auto* msg = new FetchResultMsg();
             msg->url = url;
+            msg->filename = fname;
             const auto dr = net::download_file(url, tmp_file, dopts);
             if (!dr.ok) {
                 msg->ok = false;
@@ -1218,6 +1384,9 @@ namespace ocapps::repo_gui {
                 msg->error = dr.error;
             } else {
                 msg->ok = true;
+                std::error_code fsz_ec;
+                const auto fsz = fs::file_size(tmp_file, fsz_ec);
+                msg->file_size = fsz_ec ? -1 : static_cast<int64_t>(fsz);
                 msg->sha256 = net::sha256_file(tmp_file);
                 msg->installer_type = pe::detect(tmp_file);
                 msg->report = inspect::inspect_path(tmp_file);
@@ -1290,9 +1459,28 @@ namespace ocapps::repo_gui {
                 }
             }
 
+            app.loaded_source_text =
+                tr_fmt(IDS_FETCHED_FILE_FMT, {utf8_to_wide(res->filename), format_bytes_human(res->file_size)});
+
             push_active_build_to_ui(app);
             mark_dirty(app);
             app.update_status_bar(tr_fmt(IDS_SB_FETCH_OK, {utf8_to_wide(app.edit_pkg.id)}));
+            return;
+        }
+        if (msg == WM_APP_OCA_LATEST_DONE) {
+            std::unique_ptr<OcaLatestMsg> res(reinterpret_cast<OcaLatestMsg*>(lp));
+            if (app.oca_latest_thread.joinable()) app.oca_latest_thread.join();
+            EnableWindow(GetDlgItem(app.page_packages, IDC_DEP_BTN_LATEST), TRUE);
+            if (!res->ok || res->version.empty()) {
+                app.update_status_bar(tr(IDS_SB_OCA_LATEST_FAIL));
+                return;
+            }
+            if (app.has_edit_pkg) {
+                set_edit_utf8(app.page_packages, IDC_DEP_CMB_MIN_OCA, res->version);
+                app.edit_pkg.requires_sys.min_oca = res->version;
+                mark_dirty(app);
+            }
+            app.update_status_bar(tr_fmt(IDS_SB_OCA_LATEST_OK, {utf8_to_wide(res->version)}));
         }
     }
 
@@ -1319,9 +1507,23 @@ namespace ocapps::repo_gui {
             return;
         }
 
-        if (code == EN_CHANGE || code == CBN_SELCHANGE) {
-            if (!app.syncing_ui && id != IDC_PKG_FILTER) {
+        if (code == EN_CHANGE || code == CBN_SELCHANGE || code == CBN_EDITCHANGE) {
+            if (!app.syncing_ui && id != IDC_PKG_FILTER && id != IDC_OCA_CMB_LAYER) {
                 mark_dirty(app);
+            }
+            return;
+        }
+
+        if ((id == IDC_DEP_LIST_REQ || id == IDC_DEP_LIST_OPT) && code == LBN_DBLCLK && app.has_edit_pkg) {
+            auto& vec = (id == IDC_DEP_LIST_REQ) ? active_req_deps(app) : active_opt_deps(app);
+            const int sel = static_cast<int>(SendDlgItemMessageW(p, id, LB_GETCURSEL, 0, 0));
+            if (sel >= 0 && static_cast<size_t>(sel) < vec.size()) {
+                model::DepSpec edited = vec[static_cast<size_t>(sel)];
+                if (prompt_dep_dialog(app.hwnd, collect_known_pkg_ids(app), edited)) {
+                    vec[static_cast<size_t>(sel)] = std::move(edited);
+                    refresh_deps_and_oca_lists(app);
+                    mark_dirty(app);
+                }
             }
             return;
         }
@@ -1549,6 +1751,125 @@ namespace ocapps::repo_gui {
 
         if (id == IDC_BLD_CHK_REBOOT || id == IDC_OCA_CHK_WINED3D) {
             mark_dirty(app);
+            return;
+        }
+
+        if (id == IDC_DEP_BTN_LATEST && app.has_edit_pkg) {
+            if (app.oca_latest_running.load()) return;
+            if (app.oca_latest_thread.joinable()) app.oca_latest_thread.join();
+            app.oca_latest_running.store(true);
+            EnableWindow(GetDlgItem(p, IDC_DEP_BTN_LATEST), FALSE);
+            HWND main_hwnd = app.hwnd;
+            app.oca_latest_thread = std::thread([main_hwnd, &app]() {
+                wchar_t tmp_dir[MAX_PATH]{};
+                GetTempPathW(MAX_PATH, tmp_dir);
+                const fs::path cache_dir = fs::path(tmp_dir) / "ocapps_repo_oca_cache";
+                oca_releases::FetchOptions opts;
+                opts.timeout_sec = 15;
+                const auto r = oca_releases::fetch_releases(oca_releases::Channel::Stable, cache_dir, opts);
+                auto* out = new OcaLatestMsg();
+                if (r.ok && !r.releases.empty()) {
+                    std::string ver = r.releases.front().tag;
+                    if (!ver.empty() && (ver[0] == 'v' || ver[0] == 'V')) ver.erase(0, 1);
+                    out->ok = !ver.empty();
+                    out->version = std::move(ver);
+                }
+                app.oca_latest_running.store(false);
+                PostMessageW(main_hwnd, WM_APP_OCA_LATEST_DONE, 0, reinterpret_cast<LPARAM>(out));
+            });
+            return;
+        }
+
+        if ((id == IDC_DEP_BTN_REQ_ADD || id == IDC_DEP_BTN_OPT_ADD) && app.has_edit_pkg) {
+            model::DepSpec spec;
+            if (prompt_dep_dialog(app.hwnd, collect_known_pkg_ids(app), spec)) {
+                auto& vec = (id == IDC_DEP_BTN_REQ_ADD) ? active_req_deps(app) : active_opt_deps(app);
+                bool replaced = false;
+                for (auto& existing : vec) {
+                    if (existing.id == spec.id) {
+                        existing = spec;
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced) vec.push_back(std::move(spec));
+                refresh_deps_and_oca_lists(app);
+                mark_dirty(app);
+            }
+            return;
+        }
+
+        if ((id == IDC_DEP_BTN_REQ_REM || id == IDC_DEP_BTN_OPT_REM) && app.has_edit_pkg) {
+            const int lid = (id == IDC_DEP_BTN_REQ_REM) ? IDC_DEP_LIST_REQ : IDC_DEP_LIST_OPT;
+            auto& vec = (id == IDC_DEP_BTN_REQ_REM) ? active_req_deps(app) : active_opt_deps(app);
+            const int sel = static_cast<int>(SendDlgItemMessageW(p, lid, LB_GETCURSEL, 0, 0));
+            if (sel >= 0 && static_cast<size_t>(sel) < vec.size()) {
+                vec.erase(vec.begin() + sel);
+                refresh_deps_and_oca_lists(app);
+                mark_dirty(app);
+            }
+            return;
+        }
+
+        if (id == IDC_OCA_BTN_LAYER_ADD && app.has_edit_pkg) {
+            const std::string layer = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_LAYER));
+            if (!layer.empty()) {
+                auto& layers = app.edit_pkg.oca.layers;
+                if (std::find(layers.begin(), layers.end(), layer) == layers.end()) {
+                    layers.push_back(layer);
+                    refresh_deps_and_oca_lists(app);
+                    mark_dirty(app);
+                }
+            }
+            return;
+        }
+
+        if (id == IDC_OCA_BTN_LAYER_REM && app.has_edit_pkg) {
+            const int sel = static_cast<int>(SendDlgItemMessageW(p, IDC_OCA_LIST_LAYERS, LB_GETCURSEL, 0, 0));
+            if (sel >= 0 && static_cast<size_t>(sel) < app.edit_pkg.oca.layers.size()) {
+                app.edit_pkg.oca.layers.erase(app.edit_pkg.oca.layers.begin() + sel);
+                refresh_deps_and_oca_lists(app);
+                mark_dirty(app);
+            }
+            return;
+        }
+
+        if (id == IDC_OCA_BTN_TGT_ADD && app.has_edit_pkg) {
+            std::wstring val = L"%ProgramFiles%\\App\\app.exe";
+            if (prompt_one_field_dialog(app.hwnd, tr(IDS_DLG_ADD_TARGET_TITLE), tr(IDS_LBL_TARGET_EXE), val)) {
+                const std::string t = trim_copy(wide_to_utf8(val));
+                auto& tgts = active_oca_targets(app);
+                if (!t.empty() && std::find(tgts.begin(), tgts.end(), t) == tgts.end()) {
+                    tgts.push_back(t);
+                    refresh_deps_and_oca_lists(app);
+                    mark_dirty(app);
+                }
+            }
+            return;
+        }
+
+        if (id == IDC_OCA_BTN_TGT_BROWSE && app.has_edit_pkg) {
+            fs::path f;
+            if (open_file_dialog(app.hwnd, L"Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0", f)) {
+                const std::string t = f.string();
+                auto& tgts = active_oca_targets(app);
+                if (!t.empty() && std::find(tgts.begin(), tgts.end(), t) == tgts.end()) {
+                    tgts.push_back(t);
+                    refresh_deps_and_oca_lists(app);
+                    mark_dirty(app);
+                }
+            }
+            return;
+        }
+
+        if (id == IDC_OCA_BTN_TGT_REM && app.has_edit_pkg) {
+            auto& tgts = active_oca_targets(app);
+            const int sel = static_cast<int>(SendDlgItemMessageW(p, IDC_OCA_LIST_TARGETS, LB_GETCURSEL, 0, 0));
+            if (sel >= 0 && static_cast<size_t>(sel) < tgts.size()) {
+                tgts.erase(tgts.begin() + sel);
+                refresh_deps_and_oca_lists(app);
+                mark_dirty(app);
+            }
             return;
         }
 

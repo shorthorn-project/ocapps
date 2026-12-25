@@ -480,11 +480,15 @@ namespace ocapps::system {
         }
 
         if (!eff.requires_sys.min_oca.empty()) {
+            std::string min_oca_low = eff.requires_sys.min_oca;
+            for (char& c : min_oca_low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            const bool any_installed = (min_oca_low == "installed" || min_oca_low == "any");
             if (!sys.oca_installed) {
                 result.compatible = false;
-                result.reasons.push_back("requires One-Core-API >= " + eff.requires_sys.min_oca +
-                                         " (OCA not detected)");
-            } else if (!sys.oca_version.empty() &&
+                result.reasons.push_back(any_installed
+                    ? "requires One-Core-API (OCA not detected)"
+                    : "requires One-Core-API >= " + eff.requires_sys.min_oca + " (OCA not detected)");
+            } else if (!any_installed && !sys.oca_version.empty() &&
                        version::compare(sys.oca_version, eff.requires_sys.min_oca) < 0) {
                 result.compatible = false;
                 result.reasons.push_back("requires One-Core-API >= " + eff.requires_sys.min_oca +
