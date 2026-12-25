@@ -195,7 +195,9 @@ namespace ocapps::repo_gui {
 
     struct OcaLatestMsg {
         bool ok = false;
-        std::string version;
+        bool select_latest = false;
+        std::string latest_stable;
+        std::vector<std::string> versions;
     };
 
     struct InspectResultMsg {
@@ -275,7 +277,9 @@ namespace ocapps::repo_gui {
         std::thread fetch_thread;
 
         std::atomic<bool> oca_latest_running{false};
+        std::atomic<bool> oca_latest_cancel{false};
         std::thread oca_latest_thread;
+        std::vector<std::string> oca_versions;
 
         std::filesystem::path insp_path;
         InspectResultMsg insp_last;

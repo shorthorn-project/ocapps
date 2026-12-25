@@ -730,6 +730,7 @@ namespace ocapps::repo_gui {
                 case WM_DESTROY:
                     if (app) {
                         app->fetch_cancel.store(true);
+                        app->oca_latest_cancel.store(true);
                         app->verify_cancel.store(true);
                         if (app->fetch_thread.joinable()) app->fetch_thread.join();
                         if (app->oca_latest_thread.joinable()) app->oca_latest_thread.join();

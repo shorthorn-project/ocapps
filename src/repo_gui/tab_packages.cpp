@@ -61,15 +61,87 @@ namespace ocapps::repo_gui {
             L"win81",     L"win10",     L"win10_1809", L"win10_22h2", L"win11",
         };
 
-        constexpr const wchar_t* kMinOcaPresets[] = {
-            L"", L"installed", L"3.0.0", L"3.1.0", L"4.0.0", L"4.0.10", L"4.6.0", L"4.7.0",
-        };
-
         constexpr const wchar_t* kLayerPresets[] = {
             L"RUNASADMIN", L"HIGHDPIAWARE", L"DISABLETHEMES", L"DWM8And16BitMitigation",
             L"256COLOR",   L"640X480",      L"WIN7RTM",       L"WINXPSP3",
             L"WIN2000",    L"VISTARTM",     L"DISABLEDWM",
         };
+
+        std::string normalize_oca_tag(std::string tag) {
+            tag = trim_copy(tag);
+            if (!tag.empty() && (tag[0] == 'v' || tag[0] == 'V')) tag.erase(0, 1);
+            return tag;
+        }
+
+        std::filesystem::path oca_cache_dir() {
+            wchar_t tmp_dir[MAX_PATH]{};
+            GetTempPathW(MAX_PATH, tmp_dir);
+            return fs::path(tmp_dir) / "ocapps_repo_oca_cache";
+        }
+
+        void collect_oca_release_versions(const std::vector<oca_releases::Release>& stable,
+                                          const std::vector<oca_releases::Release>& canary,
+                                          std::vector<std::string>& out, std::string& latest_stable) {
+            out.clear();
+            latest_stable.clear();
+            auto push_unique = [&](const std::string& v) {
+                if (v.empty()) return;
+                if (std::find(out.begin(), out.end(), v) == out.end()) out.push_back(v);
+            };
+            for (const auto& r : stable) {
+                const std::string v = normalize_oca_tag(r.tag);
+                if (latest_stable.empty() && !v.empty()) latest_stable = v;
+                push_unique(v);
+            }
+            for (const auto& r : canary) {
+                push_unique(normalize_oca_tag(r.tag));
+            }
+        }
+
+        void populate_min_oca_combo(RepoApp& app) {
+            HWND cmb = GetDlgItem(app.page_packages, IDC_DEP_CMB_MIN_OCA);
+            if (!cmb) return;
+            wchar_t cur_buf[256]{};
+            GetWindowTextW(cmb, cur_buf, 256);
+            const std::wstring cur = cur_buf;
+            const bool prev_sync = app.syncing_ui;
+            app.syncing_ui = true;
+            SendMessageW(cmb, CB_RESETCONTENT, 0, 0);
+            SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L""));
+            SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"installed"));
+            for (const auto& v : app.oca_versions) {
+                const std::wstring wv = utf8_to_wide(v);
+                SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wv.c_str()));
+            }
+            SetWindowTextW(cmb, cur.c_str());
+            app.syncing_ui = prev_sync;
+        }
+
+        void start_fetch_oca_versions(RepoApp& app, bool select_latest, bool force_refresh) {
+            if (app.oca_latest_running.load()) return;
+            if (app.oca_latest_thread.joinable()) app.oca_latest_thread.join();
+            app.oca_latest_cancel.store(false);
+            app.oca_latest_running.store(true);
+            if (select_latest) {
+                EnableWindow(GetDlgItem(app.page_packages, IDC_DEP_BTN_LATEST), FALSE);
+            }
+            HWND main_hwnd = app.hwnd;
+            app.oca_latest_thread = std::thread([main_hwnd, select_latest, force_refresh, &app]() {
+                const fs::path cache_dir = oca_cache_dir();
+                oca_releases::FetchOptions opts;
+                opts.force_refresh = force_refresh;
+                opts.timeout_sec = 15;
+                opts.cancel = &app.oca_latest_cancel;
+                const auto st = oca_releases::fetch_releases(oca_releases::Channel::Stable, cache_dir, opts);
+                const auto cn = oca_releases::fetch_releases(oca_releases::Channel::Canary, cache_dir, opts);
+                auto* out = new OcaLatestMsg();
+                out->select_latest = select_latest;
+                collect_oca_release_versions(st.releases, cn.releases, out->versions, out->latest_stable);
+                out->ok = !out->versions.empty();
+                app.oca_latest_running.store(false);
+                PostMessageW(main_hwnd, WM_APP_OCA_LATEST_DONE, 0, reinterpret_cast<LPARAM>(out));
+            });
+        }
 
         std::vector<model::DepSpec>& active_req_deps(RepoApp& app) {
             if (app.edit_pkg.has_arch_variants()) {
@@ -691,11 +763,19 @@ namespace ocapps::repo_gui {
         mk(p, hi, f, L"BUTTON", tr(IDS_CHK_REBOOT), WS_TABSTOP | BS_AUTOCHECKBOX, 0, IDC_BLD_CHK_REBOOT);
 
         mk(p, hi, f, L"STATIC", tr(IDS_LBL_MIN_OCA), SS_CENTERIMAGE, 0, IDC_DEP_LBL_MIN_OCA);
-        HWND cmoca = mk(p, hi, f, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL, 0, IDC_DEP_CMB_MIN_OCA);
-        for (const wchar_t* mv : kMinOcaPresets) {
-            SendMessageW(cmoca, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(mv));
-        }
+        mk(p, hi, f, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL, 0, IDC_DEP_CMB_MIN_OCA);
         mk(p, hi, f, L"BUTTON", tr(IDS_BTN_LATEST), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_DEP_BTN_LATEST);
+        {
+            const fs::path cache_dir = oca_cache_dir();
+            oca_releases::FetchOptions copts;
+            copts.cache_only = true;
+            const auto st = oca_releases::fetch_releases(oca_releases::Channel::Stable, cache_dir, copts);
+            const auto cn = oca_releases::fetch_releases(oca_releases::Channel::Canary, cache_dir, copts);
+            std::string dummy_latest;
+            collect_oca_release_versions(st.releases, cn.releases, app.oca_versions, dummy_latest);
+            populate_min_oca_combo(app);
+            start_fetch_oca_versions(app, false, false);
+        }
 
         mk(p, hi, f, L"STATIC", tr(IDS_LBL_REQ_DEPS), 0, 0, IDC_DEP_LBL_REQ);
         mk(p, hi, f, L"LISTBOX", L"", WS_TABSTOP | LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
@@ -884,8 +964,8 @@ namespace ocapps::repo_gui {
         MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_DFILE), sx + lw + 4, y, std::max(80, sw - lw - 4), 21, TRUE);
 
         MoveWindow(GetDlgItem(p, IDC_DEP_LBL_MIN_OCA), sx, sy, 126, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_CMB_MIN_OCA), sx + 130, sy, 134, 180, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_BTN_LATEST), sx + 270, sy - 1, 88, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_CMB_MIN_OCA), sx + 130, sy, 200, 220, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_BTN_LATEST), sx + 336, sy - 1, 88, 24, TRUE);
 
         const int col_gap = 12;
         const int dep_col_w = std::max(100, (sw - col_gap) / 2);
@@ -1471,16 +1551,20 @@ namespace ocapps::repo_gui {
             std::unique_ptr<OcaLatestMsg> res(reinterpret_cast<OcaLatestMsg*>(lp));
             if (app.oca_latest_thread.joinable()) app.oca_latest_thread.join();
             EnableWindow(GetDlgItem(app.page_packages, IDC_DEP_BTN_LATEST), TRUE);
-            if (!res->ok || res->version.empty()) {
-                app.update_status_bar(tr(IDS_SB_OCA_LATEST_FAIL));
+            if (!res->ok) {
+                if (res->select_latest) app.update_status_bar(tr(IDS_SB_OCA_LATEST_FAIL));
                 return;
             }
-            if (app.has_edit_pkg) {
-                set_edit_utf8(app.page_packages, IDC_DEP_CMB_MIN_OCA, res->version);
-                app.edit_pkg.requires_sys.min_oca = res->version;
-                mark_dirty(app);
+            app.oca_versions = std::move(res->versions);
+            populate_min_oca_combo(app);
+            if (res->select_latest && !res->latest_stable.empty()) {
+                if (app.has_edit_pkg) {
+                    set_edit_utf8(app.page_packages, IDC_DEP_CMB_MIN_OCA, res->latest_stable);
+                    app.edit_pkg.requires_sys.min_oca = res->latest_stable;
+                    mark_dirty(app);
+                }
+                app.update_status_bar(tr_fmt(IDS_SB_OCA_LATEST_OK, {utf8_to_wide(res->latest_stable)}));
             }
-            app.update_status_bar(tr_fmt(IDS_SB_OCA_LATEST_OK, {utf8_to_wide(res->version)}));
         }
     }
 
@@ -1755,28 +1839,7 @@ namespace ocapps::repo_gui {
         }
 
         if (id == IDC_DEP_BTN_LATEST && app.has_edit_pkg) {
-            if (app.oca_latest_running.load()) return;
-            if (app.oca_latest_thread.joinable()) app.oca_latest_thread.join();
-            app.oca_latest_running.store(true);
-            EnableWindow(GetDlgItem(p, IDC_DEP_BTN_LATEST), FALSE);
-            HWND main_hwnd = app.hwnd;
-            app.oca_latest_thread = std::thread([main_hwnd, &app]() {
-                wchar_t tmp_dir[MAX_PATH]{};
-                GetTempPathW(MAX_PATH, tmp_dir);
-                const fs::path cache_dir = fs::path(tmp_dir) / "ocapps_repo_oca_cache";
-                oca_releases::FetchOptions opts;
-                opts.timeout_sec = 15;
-                const auto r = oca_releases::fetch_releases(oca_releases::Channel::Stable, cache_dir, opts);
-                auto* out = new OcaLatestMsg();
-                if (r.ok && !r.releases.empty()) {
-                    std::string ver = r.releases.front().tag;
-                    if (!ver.empty() && (ver[0] == 'v' || ver[0] == 'V')) ver.erase(0, 1);
-                    out->ok = !ver.empty();
-                    out->version = std::move(ver);
-                }
-                app.oca_latest_running.store(false);
-                PostMessageW(main_hwnd, WM_APP_OCA_LATEST_DONE, 0, reinterpret_cast<LPARAM>(out));
-            });
+            start_fetch_oca_versions(app, true, true);
             return;
         }
 
