@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "ocapps/core/icon_extract.hpp"
 #include "ocapps/core/inspect.hpp"
 #include "ocapps/core/model.hpp"
 #include "ocapps/core/net.hpp"
@@ -27,6 +28,7 @@ namespace {
                   << "  pkg add|edit <dir> <cat_id> <pkg_id> [flags]\n"
                   << "  pkg rm <dir> <cat_id> <pkg_id> [--arch x86|x64]\n"
                   << "  inspect <path>\n"
+                  << "  icon <input> <out.png> [--hint <name>] [--size <N>]\n"
                   << "  reindex <dir>\n\n"
                   << "Package flags:\n"
                   << "  --name, --version, --desc, --icon, --screenshot <url|path> (repeatable)\n"
@@ -35,7 +37,7 @@ namespace {
                   << "  --min-oca, --min-cpu, --arch, --installer-spoof, --spoof, --wined3d\n"
                   << "  --layers \"A,B\", --targets \"path1,path2\"\n"
                   << "  --file <installer_or_zip>    Auto-fill sha256, type & icon (if unset)\n"
-                  << "  --extract-icon <exe|zip>     Extract PE icon into icons/<pkg_id>.ico\n"
+                  << "  --extract-icon <path>        Extract icon into icons/<pkg_id>.png\n"
                   << "  --inspect <exe|zip|dir>      Auto-fill arch, min_cpu & suggested deps\n";
     }
 
@@ -384,12 +386,15 @@ namespace {
         if (patch.icon) target->icon = *patch.icon;
         if (!patch.extract_icon_path.empty() || (!patch.icon && target->icon.empty() && !patch.file_path.empty())) {
             const fs::path& src_bin = !patch.extract_icon_path.empty() ? patch.extract_icon_path : patch.file_path;
-            const fs::path out_ico = dir / "icons" / (pkg_id + ".ico");
-            if (pe::extract_pe_icon(src_bin, out_ico)) {
-                target->icon = "icons/" + pkg_id + ".ico";
+            const fs::path out_png = dir / "icons" / (pkg_id + ".png");
+            icon_extract::ExtractOptions iopts;
+            iopts.hint_name = pkg_id;
+            iopts.target_size = 64;
+            if (icon_extract::extract_to_png(src_bin, out_png, iopts)) {
+                target->icon = "icons/" + pkg_id + ".png";
                 std::cout << "Extracted icon -> " << target->icon << "\n";
             } else if (!patch.extract_icon_path.empty()) {
-                std::cerr << "Warning: no icon resource found in " << src_bin.string() << "\n";
+                std::cerr << "Warning: failed to extract icon from " << src_bin.string() << "\n";
             }
         }
         if (patch.clear_screenshots) target->screenshots.clear();
@@ -537,6 +542,35 @@ namespace {
         return 0;
     }
 
+    int cmd_icon(int argc, char* argv[]) {
+        if (argc < 4) {
+            std::cerr << "Usage: ocapps-repo icon <input> <out.png> [--hint <name>] [--size <N>]\n";
+            return 1;
+        }
+        const fs::path input = argv[2];
+        const fs::path out_png = argv[3];
+        if (!fs::exists(input)) {
+            std::cerr << "Input path not found: " << input.string() << "\n";
+            return 1;
+        }
+        icon_extract::ExtractOptions opts;
+        for (int i = 4; i < argc; ++i) {
+            const std::string_view arg = argv[i];
+            if (arg == "--hint" && i + 1 < argc) {
+                opts.hint_name = argv[++i];
+            } else if (arg == "--size" && i + 1 < argc) {
+                const int sz = std::atoi(argv[++i]);
+                if (sz >= 16 && sz <= 256) opts.target_size = sz;
+            }
+        }
+        if (!icon_extract::extract_to_png(input, out_png, opts)) {
+            std::cerr << "Failed to extract icon from: " << input.string() << "\n";
+            return 1;
+        }
+        std::cout << "Extracted icon -> " << out_png.string() << "\n";
+        return 0;
+    }
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -554,6 +588,7 @@ int main(int argc, char* argv[]) {
         if (cmd == "cat") return cmd_cat(argc, argv);
         if (cmd == "pkg") return cmd_pkg(argc, argv);
         if (cmd == "inspect") return cmd_inspect(argc, argv);
+        if (cmd == "icon") return cmd_icon(argc, argv);
         if (cmd == "reindex") {
             if (argc < 3) {
                 std::cerr << "Usage: ocapps-repo reindex <dir>\n";

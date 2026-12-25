@@ -10,6 +10,7 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(OCAPPS_ENABLE_ISA_SCAN "Enable Zydis PE CPU ISA scanner" ON)
+option(OCAPPS_ENABLE_LIBARCHIVE "Enable libarchive (.7z/.cab/.rar/.tar) icon extraction in ocapps-repo" OFF)
 set(OCAPPS_LOCAL_TUI_DIR "" CACHE PATH "Optional local path to xp-apps-tui checkout")
 
 if(NOT OCAPPS_LOCAL_TUI_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/xp-apps-tui/CMakeLists.txt")
@@ -306,8 +307,15 @@ add_custom_command(TARGET ocapps POST_BUILD
 
 add_executable(ocapps-repo
     src/repo_cli/main.cpp
+    src/core/icon_extract.cpp
 )
+target_include_directories(ocapps-repo PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
 target_link_libraries(ocapps-repo PRIVATE ocapps_core)
+if(OCAPPS_ENABLE_LIBARCHIVE)
+    find_package(LibArchive REQUIRED)
+    target_link_libraries(ocapps-repo PRIVATE LibArchive::LibArchive)
+    target_compile_definitions(ocapps-repo PRIVATE OCAPPS_ENABLE_LIBARCHIVE=1)
+endif()
 if(NOT MSVC)
     target_compile_options(ocapps-repo PRIVATE -Wall -Wextra)
 endif()
