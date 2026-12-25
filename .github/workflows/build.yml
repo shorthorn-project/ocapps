@@ -1,0 +1,195 @@
+name: Build
+
+on:
+  push:
+    branches: [main, dev, "feat/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: Cross-compile Windows i686 (Win2000 SP4 / Pentium II)
+    runs-on: ubuntu-latest
+    env:
+      WINEPREFIX: /tmp/ocapps-wine-prefix
+      WINEDEBUG: -all
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Wine and build tools
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build binutils python3 p7zip-full wine wine32:i386
+          mkdir -p "$WINEPREFIX"
+          wineboot --init
+          wine cmd /c ver
+
+      - name: Cache MinGW-lite toolchain
+        id: cache-mingw
+        uses: actions/cache@v4
+        with:
+          path: mingw
+          key: mingw-lite-v2-linux-${{ hashFiles('setup_mingw32.sh') }}
+
+      - name: Setup MinGW-lite toolchain
+        if: steps.cache-mingw.outputs.cache-hit != 'true'
+        run: |
+          tr -d '\r' < setup_mingw32.sh \
+            | sed 's/find temp_extracted -type d -name "bin"/find temp_extracted -maxdepth 2 -type d -name "bin"/' \
+            | bash -s -- --confirm
+          test -d mingw/lib/gcc/i686-w64-mingw32
+
+      - name: Configure & Build (ocapps.exe, ocapps-repo.exe)
+        run: |
+          cmake -S . -B build-win32 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/win9x-mingw.cmake \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-win32 -j"$(nproc)" --target ocapps ocapps-repo
+
+      - name: Audit Win2000 SP4 / Pentium II compatibility
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, sys
+
+          targets = [
+              ("build-win32/ocapps.exe", {"00000002"}),
+              ("build-win32/ocapps-repo.exe", {"00000002", "00000003"}),
+          ]
+          allowed_dlls = {
+              "advapi32.dll", "comctl32.dll", "comdlg32.dll", "crypt32.dll",
+              "gdi32.dll", "kernel32.dll", "msvcrt.dll", "ole32.dll",
+              "shell32.dll", "user32.dll", "ws2_32.dll",
+          }
+          forbidden_imports = {
+              "AttachConsole", "GetNativeSystemInfo", "IsWow64Process", "GlobalMemoryStatusEx",
+              "EnableThemeDialogTexture", "IsAppThemed", "ChangeWindowMessageFilterEx",
+              "BCryptGenRandom", "SystemFunction036", "getaddrinfo", "freeaddrinfo",
+              "RegDeleteKeyExA", "RegDeleteKeyExW", "TaskDialog", "TaskDialogIndirect",
+              "InitializeSRWLock", "AcquireSRWLockExclusive", "SleepConditionVariableCS",
+              "WakeAllConditionVariable", "GetTickCount64", "InitOnceExecuteOnce",
+          }
+          simd_re = re.compile(
+              r"\b(xmm\d+|ymm\d+|zmm\d+|movaps|movups|movapd|movupd|movdqa|movdqu|movss|movsd|"
+              r"addps|addpd|addss|addsd|subps|subpd|subss|subsd|mulps|mulpd|mulss|mulsd|"
+              r"divps|divpd|divss|divsd|xorps|xorpd|andps|andpd|orps|orpd|pxor\s+%xmm|"
+              r"cvtsi2sd|cvtsi2ss|cvttsd2si|cvttss2si|ucomisd|ucomiss|comisd|comiss|"
+              r"ldmxcsr|stmxcsr|vmov|vadd|vmul|vxor|vpadd|vpxor|vzeroupper)\b"
+          )
+
+          ok = True
+          for path, allowed_subsys in targets:
+              print(f"=== Auditing {path} ===")
+              hdr = subprocess.check_output(["objdump", "-p", path], text=True, errors="replace")
+              fmt = re.search(r"file\s*format\s*(\S+)", hdr)
+              sub = re.search(r"Subsystem\s+(\S+)", hdr)
+              maj = re.search(r"MajorSubsystemVersion\s+(\d+)", hdr)
+              minv = re.search(r"MinorSubsystemVersion\s+(\d+)", hdr)
+              if not fmt or fmt.group(1) != "pei-i386":
+                  print(f"  FAIL: unexpected format {fmt.group(1) if fmt else '?'}")
+                  ok = False
+              if not (sub and sub.group(1) in allowed_subsys and maj and minv and maj.group(1) == "5" and minv.group(1) == "0"):
+                  print(f"  FAIL: subsystem={sub.group(1) if sub else '?'} ver={maj.group(1) if maj else '?'}.{minv.group(1) if minv else '?'}")
+                  ok = False
+
+              dlls = sorted(set(m.lower() for m in re.findall(r"DLL Name:\s*(\S+)", hdr)))
+              extra_dlls = [d for d in dlls if d not in allowed_dlls]
+              if extra_dlls:
+                  print(f"  FAIL: unexpected DLLs: {extra_dlls}")
+                  ok = False
+
+              imports = []
+              cur_dll = None
+              for ln in hdr.splitlines():
+                  dm = re.search(r"DLL Name:\s*(\S+)", ln)
+                  if dm:
+                      cur_dll = dm.group(1).lower()
+                      continue
+                  if cur_dll:
+                      if not ln.strip():
+                          cur_dll = None
+                          continue
+                      m = re.match(r"^\s+[0-9a-fA-F]+\s+(?:<none>|\d+)\s+[0-9a-fA-F]+\s+(\S+)\s*$", ln)
+                      if m:
+                          imports.append((cur_dll, m.group(1)))
+              bad_imp = sorted(set(f"{d}!{s}" for d, s in imports if s in forbidden_imports or s.endswith("_s")))
+              if len(imports) < 50 or bad_imp:
+                  print(f"  FAIL: imports={len(imports)}, forbidden/*_s={bad_imp}")
+                  ok = False
+
+              dis = subprocess.check_output(["objdump", "-d", "-j", ".text", path], text=True, errors="replace")
+              cur_sym = ""
+              hits = []
+              for ln in dis.splitlines():
+                  if ln.endswith(">:"):
+                      cur_sym = ln
+                  elif ".gcc_except_table" not in cur_sym and simd_re.search(ln):
+                      hits.append((cur_sym, ln.strip()))
+              if hits:
+                  print(f"  FAIL: found {len(hits)} SIMD/SSE/AVX instructions in .text:")
+                  for sym, h in hits[:10]:
+                      print(f"    {sym} :: {h}")
+                  ok = False
+              else:
+                  print(f"  OK: pei-i386, Subsystem {sub.group(1)} v5.0, {len(dlls)} DLLs, {len(imports)} imports, 0 SSE/AVX")
+
+          sys.exit(0 if ok else 1)
+          PY
+
+      - name: Smoke test & package outputs
+        run: |
+          wine build-win32/ocapps.exe --help > /tmp/ocapps-help.txt
+          head -n 5 /tmp/ocapps-help.txt
+          wine build-win32/ocapps-repo.exe --help > /tmp/ocapps-repo-help.txt
+          head -n 5 /tmp/ocapps-repo-help.txt
+          mkdir -p dist
+          cp build-win32/ocapps.exe dist/ocapps.exe
+          cp build-win32/ocapps-repo.exe dist/ocapps-repo.exe
+          (cd dist && sha256sum ocapps.exe ocapps-repo.exe > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocapps-win32-i686
+          path: |
+            dist/ocapps.exe
+            dist/ocapps-repo.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ocapps-win32-i686
+          path: dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/ocapps.exe dist/ocapps-repo.exe dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" dist/ocapps.exe dist/ocapps-repo.exe dist/SHA256SUMS.txt \
+              --title "$TAG" --generate-notes
+          fi
