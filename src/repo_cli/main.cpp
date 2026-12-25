@@ -14,6 +14,14 @@
 #include "ocapps/core/utils.hpp"
 #include "ocapps/core/version.hpp"
 
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#include <cstdio>
+#include "ocapps/gui/i18n.hpp"
+#include "ocapps/repo_gui/app.hpp"
+#endif
+
 namespace fs = std::filesystem;
 using namespace ocapps;
 
@@ -571,39 +579,118 @@ namespace {
         return 0;
     }
 
-} // namespace
+#ifdef _WIN32
+    void attach_parent_console_if_needed() {
+        const HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        const DWORD out_type = (h_out && h_out != INVALID_HANDLE_VALUE) ? GetFileType(h_out) : FILE_TYPE_UNKNOWN;
+        const bool redirected = (out_type == FILE_TYPE_PIPE || out_type == FILE_TYPE_DISK);
+        if (!redirected) {
+            HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+            using AttachFn = BOOL(WINAPI*)(DWORD);
+            auto attach_fn = k32 ? reinterpret_cast<AttachFn>(
+                                       reinterpret_cast<void*>(GetProcAddress(k32, "AttachConsole")))
+                                 : nullptr;
+            constexpr DWORD kAttachParent = static_cast<DWORD>(-1);
+            if (!attach_fn || !attach_fn(kAttachParent)) {
+                AllocConsole();
+            }
+            HANDLE con_out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                         nullptr, OPEN_EXISTING, 0, nullptr);
+            if (con_out != INVALID_HANDLE_VALUE) {
+                SetStdHandle(STD_OUTPUT_HANDLE, con_out);
+                SetStdHandle(STD_ERROR_HANDLE, con_out);
+            }
+            std::FILE* fp = std::freopen("CONOUT$", "w", stdout);
+            (void)fp;
+            fp = std::freopen("CONOUT$", "w", stderr);
+            (void)fp;
+        }
+        std::ios::sync_with_stdio(true);
+        std::cout.clear();
+        std::cerr.clear();
+    }
+#endif
 
-int main(int argc, char* argv[]) {
-    try {
-        if (argc < 2) {
-            print_usage();
-            return 1;
-        }
-        const std::string_view cmd = argv[1];
-        if (cmd == "-h" || cmd == "--help") {
-            print_usage();
-            return 0;
-        }
-        if (cmd == "init") return cmd_init(argc, argv);
-        if (cmd == "cat") return cmd_cat(argc, argv);
-        if (cmd == "pkg") return cmd_pkg(argc, argv);
-        if (cmd == "inspect") return cmd_inspect(argc, argv);
-        if (cmd == "icon") return cmd_icon(argc, argv);
-        if (cmd == "reindex") {
-            if (argc < 3) {
-                std::cerr << "Usage: ocapps-repo reindex <dir>\n";
+    int run_repo_cli(int argc, char* argv[]) {
+        try {
+            if (argc < 2) {
+                print_usage();
                 return 1;
             }
-            const bool changed = reindex_repo(argv[2], false);
-            std::cout << (changed ? "Repository reindexed and revision bumped.\n"
-                                  : "Repository already up to date.\n");
-            return 0;
+            const std::string_view cmd = argv[1];
+            if (cmd == "-h" || cmd == "--help") {
+                print_usage();
+                return 0;
+            }
+            if (cmd == "init") return cmd_init(argc, argv);
+            if (cmd == "cat") return cmd_cat(argc, argv);
+            if (cmd == "pkg") return cmd_pkg(argc, argv);
+            if (cmd == "inspect") return cmd_inspect(argc, argv);
+            if (cmd == "icon") return cmd_icon(argc, argv);
+            if (cmd == "reindex") {
+                if (argc < 3) {
+                    std::cerr << "Usage: ocapps-repo reindex <dir>\n";
+                    return 1;
+                }
+                const bool changed = reindex_repo(argv[2], false);
+                std::cout << (changed ? "Repository reindexed and revision bumped.\n"
+                                      : "Repository already up to date.\n");
+                return 0;
+            }
+            std::cerr << "Unknown command: " << cmd << "\n";
+            print_usage();
+            return 1;
+        } catch (const std::exception& e) {
+            std::cerr << "Error: " << e.what() << "\n";
+            return 1;
         }
-        std::cerr << "Unknown command: " << cmd << "\n";
-        print_usage();
-        return 1;
-    } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << "\n";
-        return 1;
     }
+
+} // namespace
+
+#ifdef _WIN32
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
+    int argc = 0;
+    LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    std::vector<std::string> utf8_args;
+    std::vector<char*> argv_ptrs;
+    if (wargv) {
+        utf8_args.reserve(static_cast<size_t>(argc));
+        argv_ptrs.reserve(static_cast<size_t>(argc));
+        for (int i = 0; i < argc; ++i) {
+            utf8_args.push_back(ocapps::gui::i18n::wide_to_utf8(wargv[i]));
+        }
+        for (auto& s : utf8_args) argv_ptrs.push_back(s.data());
+        LocalFree(wargv);
+    }
+
+    if (argv_ptrs.size() <= 1) {
+        return ocapps::repo_gui::run(hInstance, nCmdShow);
+    }
+
+    const std::string_view arg1 = argv_ptrs[1];
+    if (arg1 == "--gui") {
+        fs::path init_dir;
+        if (argv_ptrs.size() >= 3) init_dir = fs::path(argv_ptrs[2]);
+        return ocapps::repo_gui::run(hInstance, nCmdShow, init_dir);
+    }
+
+    if (argv_ptrs.size() == 2) {
+        std::error_code ec;
+        const fs::path p(arg1);
+        if (fs::is_directory(p, ec)) {
+            return ocapps::repo_gui::run(hInstance, nCmdShow, p);
+        }
+        if (p.filename() == "index.toml" && fs::is_regular_file(p, ec)) {
+            return ocapps::repo_gui::run(hInstance, nCmdShow, p.parent_path());
+        }
+    }
+
+    attach_parent_console_if_needed();
+    return run_repo_cli(static_cast<int>(argv_ptrs.size()), argv_ptrs.data());
 }
+#else
+int main(int argc, char* argv[]) {
+    return run_repo_cli(argc, argv);
+}
+#endif

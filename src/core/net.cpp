@@ -127,6 +127,61 @@ namespace ocapps::net {
             return 0;
         }
 
+        size_t discard_write_cb(char*, size_t size, size_t nmemb, void*) {
+            return size * nmemb;
+        }
+
+        size_t probe_header_cb(char* buffer, size_t size, size_t nitems, void* userdata) {
+            const size_t total = size * nitems;
+            auto* clen = static_cast<int64_t*>(userdata);
+            std::string_view line(buffer, total);
+            if (line.size() >= 14) {
+                std::string prefix;
+                prefix.reserve(14);
+                for (size_t i = 0; i < 14; ++i) {
+                    prefix.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(line[i]))));
+                }
+                if (prefix == "content-range:") {
+                    const size_t slash = line.rfind('/');
+                    if (slash != std::string_view::npos && slash + 1 < line.size()) {
+                        const char* p = line.data() + slash + 1;
+                        char* endp = nullptr;
+                        const long long v = std::strtoll(p, &endp, 10);
+                        if (endp != p && v >= 0) *clen = static_cast<int64_t>(v);
+                    }
+                }
+            }
+            return total;
+        }
+
+        void apply_tls_options(CURL* curl, const DownloadOptions& opts) {
+            if (opts.insecure) {
+                curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+                curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+            } else {
+                curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+                curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+
+                std::string ca_path;
+                if (!opts.ca_override.empty() && std::filesystem::exists(opts.ca_override)) {
+                    ca_path = opts.ca_override.string();
+                } else if (const char* env_ca = std::getenv("CURL_CA_BUNDLE");
+                           env_ca && env_ca[0] && std::filesystem::exists(env_ca)) {
+                    ca_path = env_ca;
+                }
+
+                if (!ca_path.empty()) {
+                    curl_easy_setopt(curl, CURLOPT_CAINFO, ca_path.c_str());
+                } else {
+                    curl_blob blob{};
+                    blob.data = const_cast<unsigned char*>(ocapps_ca_bundle_pem);
+                    blob.len = ocapps_ca_bundle_pem_len;
+                    blob.flags = CURL_BLOB_NOCOPY;
+                    curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &blob);
+                }
+            }
+        }
+
         std::string to_hex_lower(const unsigned char digest[32]) {
             static constexpr char kHex[] = "0123456789abcdef";
             std::string out(64, '0');
@@ -212,31 +267,7 @@ namespace ocapps::net {
             curl_easy_setopt(curl.ptr, CURLOPT_XFERINFODATA, &prog_ctx);
         }
 
-        if (opts.insecure) {
-            curl_easy_setopt(curl.ptr, CURLOPT_SSL_VERIFYPEER, 0L);
-            curl_easy_setopt(curl.ptr, CURLOPT_SSL_VERIFYHOST, 0L);
-        } else {
-            curl_easy_setopt(curl.ptr, CURLOPT_SSL_VERIFYPEER, 1L);
-            curl_easy_setopt(curl.ptr, CURLOPT_SSL_VERIFYHOST, 2L);
-
-            std::string ca_path;
-            if (!opts.ca_override.empty() && std::filesystem::exists(opts.ca_override)) {
-                ca_path = opts.ca_override.string();
-            } else if (const char* env_ca = std::getenv("CURL_CA_BUNDLE");
-                       env_ca && env_ca[0] && std::filesystem::exists(env_ca)) {
-                ca_path = env_ca;
-            }
-
-            if (!ca_path.empty()) {
-                curl_easy_setopt(curl.ptr, CURLOPT_CAINFO, ca_path.c_str());
-            } else {
-                curl_blob blob{};
-                blob.data = const_cast<unsigned char*>(ocapps_ca_bundle_pem);
-                blob.len = ocapps_ca_bundle_pem_len;
-                blob.flags = CURL_BLOB_NOCOPY;
-                curl_easy_setopt(curl.ptr, CURLOPT_CAINFO_BLOB, &blob);
-            }
-        }
+        apply_tls_options(curl.ptr, opts);
 
         const CURLcode rc = curl_easy_perform(curl.ptr);
         curl_easy_getinfo(curl.ptr, CURLINFO_RESPONSE_CODE, &result.http_code);
@@ -295,6 +326,82 @@ namespace ocapps::net {
 
         result.ok = true;
         return result;
+    }
+
+    ProbeResult probe_url(std::string_view url, const DownloadOptions& opts) {
+        ensure_curl_init();
+        ProbeResult res;
+
+        if (opts.cancel && opts.cancel->load(std::memory_order_relaxed)) {
+            res.cancelled = true;
+            res.error = "Cancelled";
+            return res;
+        }
+
+        auto run_once = [&](bool use_range_get) -> CURLcode {
+            EasyHandle curl;
+            if (!curl.ptr) {
+                res.error = "curl_easy_init failed";
+                return CURLE_FAILED_INIT;
+            }
+            const std::string url_str(url);
+            curl_easy_setopt(curl.ptr, CURLOPT_URL, url_str.c_str());
+            curl_easy_setopt(curl.ptr, CURLOPT_FOLLOWLOCATION, 1L);
+            curl_easy_setopt(curl.ptr, CURLOPT_MAXREDIRS, 10L);
+            curl_easy_setopt(curl.ptr, CURLOPT_USERAGENT, "ocapps/0.2");
+            curl_easy_setopt(curl.ptr, CURLOPT_CONNECTTIMEOUT, 10L);
+            curl_easy_setopt(curl.ptr, CURLOPT_TIMEOUT, opts.timeout_sec > 0 ? opts.timeout_sec : 20L);
+            curl_easy_setopt(curl.ptr, CURLOPT_NOSIGNAL, 1L);
+            curl_easy_setopt(curl.ptr, CURLOPT_WRITEFUNCTION, discard_write_cb);
+            if (use_range_get) {
+                curl_easy_setopt(curl.ptr, CURLOPT_NOBODY, 0L);
+                curl_easy_setopt(curl.ptr, CURLOPT_RANGE, "0-0");
+                curl_easy_setopt(curl.ptr, CURLOPT_HEADERFUNCTION, probe_header_cb);
+                curl_easy_setopt(curl.ptr, CURLOPT_HEADERDATA, &res.content_length);
+            } else {
+                curl_easy_setopt(curl.ptr, CURLOPT_NOBODY, 1L);
+            }
+
+            ProgressContext prog_ctx{nullptr, opts.cancel, nullptr};
+            if (opts.cancel) {
+                curl_easy_setopt(curl.ptr, CURLOPT_NOPROGRESS, 0L);
+                curl_easy_setopt(curl.ptr, CURLOPT_XFERINFOFUNCTION, progress_cb);
+                curl_easy_setopt(curl.ptr, CURLOPT_XFERINFODATA, &prog_ctx);
+            }
+
+            apply_tls_options(curl.ptr, opts);
+            const CURLcode rc = curl_easy_perform(curl.ptr);
+            curl_easy_getinfo(curl.ptr, CURLINFO_RESPONSE_CODE, &res.http_code);
+            if (!use_range_get) {
+                curl_off_t cl = -1;
+                if (curl_easy_getinfo(curl.ptr, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &cl) == CURLE_OK && cl >= 0) {
+                    res.content_length = static_cast<int64_t>(cl);
+                }
+            }
+            return rc;
+        };
+
+        CURLcode rc = run_once(false);
+        if (rc == CURLE_OK && (res.http_code == 405 || res.http_code == 403 || res.http_code == 501 || res.http_code == 400)) {
+            res.content_length = -1;
+            rc = run_once(true);
+        }
+
+        if (rc != CURLE_OK) {
+            if (rc == CURLE_ABORTED_BY_CALLBACK && opts.cancel && opts.cancel->load(std::memory_order_relaxed)) {
+                res.cancelled = true;
+                res.error = "Cancelled";
+            } else {
+                res.error = curl_easy_strerror(rc);
+            }
+            return res;
+        }
+
+        res.ok = (res.http_code >= 200 && res.http_code < 300);
+        if (!res.ok) {
+            res.error = "HTTP " + std::to_string(res.http_code);
+        }
+        return res;
     }
 
     std::string sha256_bytes(std::string_view data) {

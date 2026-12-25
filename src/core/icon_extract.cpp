@@ -1081,8 +1081,7 @@ namespace ocapps::icon_extract {
 
     } // namespace
 
-    bool extract_to_png(const std::filesystem::path& input, const std::filesystem::path& out_png,
-                        const ExtractOptions& opts) {
+    bool extract_to_rgba(const std::filesystem::path& input, RgbaBitmap& out, const ExtractOptions& opts) {
         std::error_code ec;
         if (!std::filesystem::exists(input, ec)) return false;
         const int target = std::clamp(opts.target_size, 16, 256);
@@ -1122,9 +1121,42 @@ namespace ocapps::icon_extract {
             return false;
         }
 
-        std::vector<uint8_t> normalized;
-        resize_fit_square(img, target, normalized);
-        return write_rgba_png(out_png, normalized.data(), target, target);
+        out.width = target;
+        out.height = target;
+        resize_fit_square(img, target, out.pixels);
+        return true;
+    }
+
+    bool save_rgba_png(const RgbaBitmap& bmp, const std::filesystem::path& out_png) {
+        if (bmp.width <= 0 || bmp.height <= 0 ||
+            bmp.pixels.size() < static_cast<size_t>(bmp.width) * static_cast<size_t>(bmp.height) * 4u) {
+            return false;
+        }
+        return write_rgba_png(out_png, bmp.pixels.data(), bmp.width, bmp.height);
+    }
+
+    bool decode_image_file_rgba(const std::filesystem::path& image_path, RgbaBitmap& out) {
+        std::vector<uint8_t> buf;
+        if (!read_file_bytes(image_path, kMaxImageBytes, buf)) return false;
+        RgbaImage img;
+        bool ok = false;
+        if (is_ico_sig(buf.data(), buf.size())) {
+            ok = decode_ico_bytes(buf.data(), buf.size(), 64, img);
+        } else {
+            ok = decode_stbi_bytes(buf.data(), buf.size(), img);
+        }
+        if (!ok || img.width <= 0 || img.height <= 0 || img.rgba.empty()) return false;
+        out.width = img.width;
+        out.height = img.height;
+        out.pixels = std::move(img.rgba);
+        return true;
+    }
+
+    bool extract_to_png(const std::filesystem::path& input, const std::filesystem::path& out_png,
+                        const ExtractOptions& opts) {
+        RgbaBitmap bmp;
+        if (!extract_to_rgba(input, bmp, opts)) return false;
+        return save_rgba_png(bmp, out_png);
     }
 
 } // namespace ocapps::icon_extract

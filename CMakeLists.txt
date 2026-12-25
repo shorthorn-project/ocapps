@@ -305,12 +305,41 @@ add_custom_command(TARGET ocapps POST_BUILD
         "$<TARGET_FILE_DIR:ocapps>/config"
 )
 
-add_executable(ocapps-repo
-    src/repo_cli/main.cpp
-    src/core/icon_extract.cpp
-)
+if(WIN32)
+    set(OCAPPS_REPO_GUI_SOURCES
+        src/gui/i18n.cpp
+        src/repo_gui/app.cpp
+        src/repo_gui/tab_packages.cpp
+        src/repo_gui/tab_inspector.cpp
+        src/repo_gui/tab_repository.cpp
+    )
+    set_source_files_properties(${OCAPPS_REPO_GUI_SOURCES} PROPERTIES COMPILE_DEFINITIONS "UNICODE;_UNICODE")
+    if(NOT MSVC)
+        set_source_files_properties(resources/repo_gui.rc PROPERTIES COMPILE_FLAGS "-c 65001")
+    endif()
+    add_executable(ocapps-repo WIN32
+        src/repo_cli/main.cpp
+        src/core/icon_extract.cpp
+        ${OCAPPS_REPO_GUI_SOURCES}
+        resources/repo_gui.rc
+    )
+    target_link_libraries(ocapps-repo PRIVATE
+        ocapps_core
+        comctl32
+        gdi32
+        shell32
+        user32
+        ole32
+        comdlg32
+    )
+else()
+    add_executable(ocapps-repo
+        src/repo_cli/main.cpp
+        src/core/icon_extract.cpp
+    )
+    target_link_libraries(ocapps-repo PRIVATE ocapps_core)
+endif()
 target_include_directories(ocapps-repo PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
-target_link_libraries(ocapps-repo PRIVATE ocapps_core)
 if(OCAPPS_ENABLE_LIBARCHIVE)
     find_package(LibArchive REQUIRED)
     target_link_libraries(ocapps-repo PRIVATE LibArchive::LibArchive)
