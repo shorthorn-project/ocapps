@@ -24,12 +24,8 @@ namespace ocapps::gui {
             EnableWindow(cb, TRUE);
             const int rec = oca_releases::recommend_asset_index(*rel, st.sys);
             for (size_t i = 0; i < rel->assets.size(); ++i) {
-                const auto& a = rel->assets[i];
-                std::wstring label = i18n::utf8_to_wide(a.name) + L"  (" + format_bytes(a.size);
-                if (static_cast<int>(i) == rec) {
-                    label += L" — " + i18n::tr(IDS_OCA_RECOMMENDED);
-                }
-                label += L")";
+                const std::wstring label =
+                    oca_format_asset_label(rel->assets[i], static_cast<int>(i) == rec, st.sys);
                 SendMessageW(cb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
             }
             SendMessageW(cb, CB_SETCURSEL, (rec >= 0) ? rec : 0, 0);

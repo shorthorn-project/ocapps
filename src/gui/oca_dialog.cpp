@@ -158,10 +158,8 @@ namespace ocapps::gui {
             HWND grp = mk(L"BUTTON", i18n::tr(IDS_OCA_VAR_GRP), BS_GROUPBOX, pad, grp_y, cw - 2 * pad, var_grp_h,
                           IDC_OCADLG_VAR_GRP);
             for (int i = 0; i < num_assets; ++i) {
-                const auto& a = rel.assets[static_cast<size_t>(i)];
-                std::wstring lbl = i18n::utf8_to_wide(a.name) + L"  (" + format_bytes(a.size);
-                if (i == rec) lbl += L" — " + i18n::tr(IDS_OCA_RECOMMENDED);
-                lbl += L")";
+                const std::wstring lbl =
+                    oca_format_asset_label(rel.assets[static_cast<size_t>(i)], i == rec, st.sys);
                 const DWORD st_flags = WS_TABSTOP | BS_AUTORADIOBUTTON | ((i == 0) ? WS_GROUP : 0);
                 HWND r = mk(L"BUTTON", lbl, st_flags, pad + 14, grp_y + 22 + i * 24, cw - 2 * pad - 28, 20,
                             static_cast<UINT>(IDC_OCADLG_VAR_BASE + i));
@@ -496,6 +494,32 @@ namespace ocapps::gui {
 
     } // namespace
 
+    std::wstring oca_advice_badge(const oca_releases::AssetAdvice& advice) {
+        if (advice.reason_key == "no_avx") return i18n::tr(IDS_OCA_BADGE_NO_AVX);
+        if (advice.reason_key == "win2k_no_avx") return i18n::tr(IDS_OCA_BADGE_WIN2K_AVX);
+        if (advice.reason_key == "ram_under_4gb") return i18n::tr(IDS_OCA_BADGE_RAM_4GB);
+        if (advice.reason_key == "no_pae") return i18n::tr(IDS_OCA_BADGE_NO_PAE);
+        if (advice.reason_key == "x64_only") return i18n::tr(IDS_OCA_BADGE_X64_ONLY);
+        if (advice.reason_key == "x86_on_x64") return i18n::tr(IDS_OCA_BADGE_X86_ON_X64);
+        return {};
+    }
+
+    std::wstring oca_format_asset_label(const oca_releases::Asset& asset, bool is_recommended,
+                                        const system::SystemInfo& sys) {
+        std::wstring lbl = i18n::utf8_to_wide(asset.name) + L"  (" + format_bytes(asset.size);
+        if (is_recommended) {
+            lbl += L" — " + i18n::tr(IDS_OCA_RECOMMENDED);
+        } else {
+            const auto adv = oca_releases::evaluate_asset(asset, sys);
+            const std::wstring badge = oca_advice_badge(adv);
+            if (!badge.empty()) {
+                lbl += L" — " + badge;
+            }
+        }
+        lbl += L")";
+        return lbl;
+    }
+
     void run_oca_install_flow(AppState& st, const oca_releases::Release& rel, int initial_asset_idx) {
         if (rel.assets.empty()) return;
         int chosen = (initial_asset_idx >= 0 && static_cast<size_t>(initial_asset_idx) < rel.assets.size())
@@ -516,9 +540,21 @@ namespace ocapps::gui {
             }
         }
 
+        const auto& picked = rel.assets[static_cast<size_t>(chosen)];
+        const auto adv = oca_releases::evaluate_asset(picked, st.sys);
+        if (adv.suitability == oca_releases::AssetSuitability::Unsupported ||
+            adv.suitability == oca_releases::AssetSuitability::Unnecessary) {
+            const std::wstring badge = oca_advice_badge(adv);
+            const auto warn = i18n::tr_fmt(IDS_OCA_WARN_UNSUITABLE, {i18n::utf8_to_wide(picked.name), badge});
+            if (MessageBoxW(st.main_hwnd, warn.c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
+                            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+                return;
+            }
+        }
+
         st.settings.oca_channel = rel.channel;
         save_settings(st.settings);
-        run_oca_download_dialog(st, rel, rel.assets[static_cast<size_t>(chosen)]);
+        run_oca_download_dialog(st, rel, picked);
     }
 
 } // namespace ocapps::gui

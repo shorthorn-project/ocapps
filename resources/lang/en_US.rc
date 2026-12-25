@@ -204,6 +204,13 @@ BEGIN
     IDS_OCA_STAGE_LAUNCH        "Stage: Launching One-Core-API installer..."
     IDS_OCA_LAUNCHED_OK         "Installer launched. Follow the One-Core-API setup wizard and restart when prompted."
     IDS_OCA_STABLE_CONFIRM      "Download {0} ({1}) and launch the One-Core-API installer?"
+    IDS_OCA_BADGE_NO_AVX        "No AVX"
+    IDS_OCA_BADGE_WIN2K_AVX     "Unsupported on Win2000"
+    IDS_OCA_BADGE_RAM_4GB       "< 4 GB RAM"
+    IDS_OCA_BADGE_NO_PAE        "No PAE"
+    IDS_OCA_BADGE_X64_ONLY      "x64 only"
+    IDS_OCA_BADGE_X86_ON_X64    "x86 only"
+    IDS_OCA_WARN_UNSUITABLE     "Selected package '{0}' is not recommended for this system ({1}).\nInstalling an unsuitable kernel build may fail or offer no benefit.\n\nContinue anyway?"
 
     IDS_TRAY_GRP_TITLE          "Startup, System Tray && Notifications"
     IDS_TRAY_CHK_AUTOSTART      "Start ocapps minimized to System Tray when Windows starts"

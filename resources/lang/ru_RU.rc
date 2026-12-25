@@ -204,6 +204,13 @@ BEGIN
     IDS_OCA_STAGE_LAUNCH        "Этап: Запуск установщика One-Core-API..."
     IDS_OCA_LAUNCHED_OK         "Установщик запущен. Завершите мастер One-Core-API и перезагрузите ПК."
     IDS_OCA_STABLE_CONFIRM      "Скачать {0} ({1}) и запустить установщик One-Core-API?"
+    IDS_OCA_BADGE_NO_AVX        "Нет AVX"
+    IDS_OCA_BADGE_WIN2K_AVX     "Не поддерживается на Win2000"
+    IDS_OCA_BADGE_RAM_4GB       "< 4 ГБ RAM"
+    IDS_OCA_BADGE_NO_PAE        "Нет PAE"
+    IDS_OCA_BADGE_X64_ONLY      "Только x64"
+    IDS_OCA_BADGE_X86_ON_X64    "Только x86"
+    IDS_OCA_WARN_UNSUITABLE     "Пакет «{0}» не рекомендуется для этой системы ({1}).\nУстановка неподходящей сборки ядра может привести к ошибке или не даст пользы.\n\nВсё равно продолжить?"
 
     IDS_TRAY_GRP_TITLE          "Автозапуск, системный трей и уведомления"
     IDS_TRAY_CHK_AUTOSTART      "Запускать свёрнутым в трей со стартом Windows"

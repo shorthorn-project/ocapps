@@ -439,6 +439,35 @@ namespace ocapps::oca_releases {
         return fallback;
     }
 
+    AssetAdvice evaluate_asset(const Asset& asset, const system::SystemInfo& sys) {
+        const std::string n = lower_copy(asset.name);
+        const bool is_x64 = n.find("x64") != std::string::npos || n.find("amd64") != std::string::npos;
+        const bool is_avx = n.find("avx") != std::string::npos;
+        const bool is_pae = n.find("pae") != std::string::npos;
+        const bool is_win2k = (sys.os_major == 5 && sys.os_minor == 0);
+        const bool has_4gb_ram = (sys.total_ram_mb >= 4096ull) || (sys.pae_enabled && sys.total_ram_mb >= 3584ull);
+
+        if (sys.os_arch == model::Arch::X64) {
+            if (is_x64) return {AssetSuitability::Recommended, ""};
+            return {AssetSuitability::Unsupported, "x86_on_x64"};
+        }
+
+        if (is_x64) {
+            return {AssetSuitability::Unsupported, "x64_only"};
+        }
+        if (is_avx) {
+            if (!sys.hw_avx) return {AssetSuitability::Unsupported, "no_avx"};
+            if (is_win2k) return {AssetSuitability::Unsupported, "win2k_no_avx"};
+            return {AssetSuitability::Recommended, ""};
+        }
+        if (is_pae) {
+            if (!sys.hw_pae) return {AssetSuitability::Unsupported, "no_pae"};
+            if (!has_4gb_ram) return {AssetSuitability::Unnecessary, "ram_under_4gb"};
+            return {AssetSuitability::Compatible, ""};
+        }
+        return {AssetSuitability::Compatible, ""};
+    }
+
     int recommend_asset_index(const Release& rel, const system::SystemInfo& sys) {
         if (rel.assets.empty()) return -1;
         auto find_pred = [&](auto pred) -> int {
@@ -452,23 +481,33 @@ namespace ocapps::oca_releases {
             if (int idx = find_pred([](const std::string& n) { return n.find("x64") != std::string::npos; }); idx >= 0) {
                 return idx;
             }
-        } else {
-            if (static_cast<int>(sys.cpu_level) >= static_cast<int>(model::CpuLevel::Avx)) {
-                if (int idx = find_pred([](const std::string& n) { return n.find("x86-avx") != std::string::npos; });
-                    idx >= 0) {
-                    return idx;
-                }
-            }
-            if (int idx = find_pred([](const std::string& n) {
-                    return n.find("x86") != std::string::npos && n.find("avx") == std::string::npos &&
-                        n.find("pae") == std::string::npos;
-                });
+            return 0;
+        }
+
+        const bool is_win2k = (sys.os_major == 5 && sys.os_minor == 0);
+        const bool has_4gb_ram = (sys.total_ram_mb >= 4096ull) || (sys.pae_enabled && sys.total_ram_mb >= 3584ull);
+
+        if (sys.hw_avx && !is_win2k) {
+            if (int idx = find_pred([](const std::string& n) { return n.find("x86-avx") != std::string::npos; });
                 idx >= 0) {
                 return idx;
             }
-            if (int idx = find_pred([](const std::string& n) { return n.find("x86") != std::string::npos; }); idx >= 0) {
+        }
+        if (sys.hw_pae && has_4gb_ram) {
+            if (int idx = find_pred([](const std::string& n) { return n.find("x86-pae") != std::string::npos; });
+                idx >= 0) {
                 return idx;
             }
+        }
+        if (int idx = find_pred([](const std::string& n) {
+                return n.find("x86") != std::string::npos && n.find("avx") == std::string::npos &&
+                    n.find("pae") == std::string::npos;
+            });
+            idx >= 0) {
+            return idx;
+        }
+        if (int idx = find_pred([](const std::string& n) { return n.find("x86") != std::string::npos; }); idx >= 0) {
+            return idx;
         }
         return 0;
     }

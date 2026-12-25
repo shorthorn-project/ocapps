@@ -294,8 +294,15 @@ namespace ocapps::gui {
         HWND p = st.pages[kTabSettings];
         const std::wstring os_line = i18n::utf8_to_wide(st.sys.os_name) + L" (NT " +
             std::to_wstring(st.sys.os_major) + L"." + std::to_wstring(st.sys.os_minor) + L")";
-        const std::wstring arch_w = i18n::utf8_to_wide(model::arch_to_string(st.sys.os_arch));
-        const std::wstring cpu_w = i18n::utf8_to_wide(model::cpu_to_string(st.sys.cpu_level));
+        std::wstring arch_w = i18n::utf8_to_wide(model::arch_to_string(st.sys.os_arch));
+        if (st.sys.total_ram_mb > 0) {
+            arch_w += L"  |  RAM: " + std::to_wstring(st.sys.total_ram_mb) + L" MB";
+            if (st.sys.pae_enabled) arch_w += L" (PAE)";
+        }
+        std::wstring cpu_w = i18n::utf8_to_wide(model::cpu_to_string(st.sys.cpu_level));
+        if (st.sys.hw_avx && static_cast<int>(st.sys.cpu_level) < static_cast<int>(model::CpuLevel::Avx)) {
+            cpu_w += st.sys.hw_avx2 ? L"  (HW: AVX2)" : L"  (HW: AVX)";
+        }
         const std::wstring oca_w = st.sys.oca_installed
             ? i18n::tr_fmt(IDS_OCA_INSTALLED,
                            {st.sys.oca_version.empty() ? L"detected" : i18n::utf8_to_wide(st.sys.oca_version)})
