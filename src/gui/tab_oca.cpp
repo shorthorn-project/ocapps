@@ -22,13 +22,20 @@ namespace ocapps::gui {
                 return;
             }
             EnableWindow(cb, TRUE);
+            const auto eligible = oca_releases::eligible_asset_indices(*rel, st.sys);
             const int rec = oca_releases::recommend_asset_index(*rel, st.sys);
-            for (size_t i = 0; i < rel->assets.size(); ++i) {
-                const std::wstring label =
-                    oca_format_asset_label(rel->assets[i], static_cast<int>(i) == rec, st.sys);
-                SendMessageW(cb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            int sel_pos = 0;
+            for (size_t i = 0; i < eligible.size(); ++i) {
+                const int aidx = eligible[i];
+                const std::wstring label = oca_format_asset_label(rel->assets[static_cast<size_t>(aidx)], aidx == rec,
+                                                                  st.sys);
+                const LRESULT pos = SendMessageW(cb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+                if (pos >= 0) {
+                    SendMessageW(cb, CB_SETITEMDATA, static_cast<WPARAM>(pos), static_cast<LPARAM>(aidx));
+                    if (aidx == rec) sel_pos = static_cast<int>(pos);
+                }
             }
-            SendMessageW(cb, CB_SETCURSEL, (rec >= 0) ? rec : 0, 0);
+            SendMessageW(cb, CB_SETCURSEL, sel_pos, 0);
         }
 
         void show_selected_release(AppState& st, int idx) {
@@ -309,7 +316,9 @@ namespace ocapps::gui {
             const int sel = ListView_GetNextItem(lv, -1, LVNI_SELECTED);
             const auto& rels = active_releases(st);
             if (sel < 0 || static_cast<size_t>(sel) >= rels.size()) return true;
-            const int asset_idx = static_cast<int>(SendMessageW(GetDlgItem(p, IDC_OCA_ASSET), CB_GETCURSEL, 0, 0));
+            HWND cb = GetDlgItem(p, IDC_OCA_ASSET);
+            const int cb_sel = static_cast<int>(SendMessageW(cb, CB_GETCURSEL, 0, 0));
+            const int asset_idx = (cb_sel >= 0) ? static_cast<int>(SendMessageW(cb, CB_GETITEMDATA, cb_sel, 0)) : -1;
             run_oca_install_flow(st, rels[static_cast<size_t>(sel)], asset_idx);
             return true;
         }

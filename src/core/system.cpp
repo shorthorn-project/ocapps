@@ -429,8 +429,8 @@ namespace ocapps::system {
                         out.effective = apply_variant(pkg, model::Arch::X86, *pkg.arch_x86);
                         out.selected_arch = model::Arch::X86;
                         out.fallback_used = true;
-                        out.reason = "x64 requires CPU " + std::string(model::cpu_to_string(x64_cpu)) +
-                            " (host has " + std::string(model::cpu_to_string(sys.cpu_level)) + ")";
+                        out.reason = "x64 requires CPU " + std::string(model::cpu_to_display_string(x64_cpu)) +
+                            " (host has " + std::string(model::cpu_to_display_string(sys.cpu_level)) + ")";
                         return out;
                     }
                 }
@@ -475,8 +475,8 @@ namespace ocapps::system {
         if (eff.requires_sys.min_cpu != model::CpuLevel::Auto &&
             static_cast<int>(sys.cpu_level) < static_cast<int>(eff.requires_sys.min_cpu)) {
             result.compatible = false;
-            result.reasons.push_back("requires CPU " + std::string(model::cpu_to_string(eff.requires_sys.min_cpu)) +
-                                     " (host has " + std::string(model::cpu_to_string(sys.cpu_level)) + ")");
+            result.reasons.push_back("requires CPU " + std::string(model::cpu_to_display_string(eff.requires_sys.min_cpu)) +
+                                     " (host has " + std::string(model::cpu_to_display_string(sys.cpu_level)) + ")");
         }
 
         if (!eff.requires_sys.min_oca.empty()) {

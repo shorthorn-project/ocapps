@@ -156,6 +156,7 @@ namespace ocapps::model {
     Arch parse_arch(std::string_view s);
 
     std::string_view cpu_to_string(CpuLevel cpu);
+    std::string_view cpu_to_display_string(CpuLevel cpu);
     CpuLevel parse_cpu(std::string_view s);
 
     std::string_view package_type_to_string(PackageType type);

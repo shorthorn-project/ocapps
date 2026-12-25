@@ -117,7 +117,7 @@ namespace ocapps::gui {
 
             std::wstring counter = std::to_wstring(ds.ss_index + 1) + L" / " + std::to_wstring(n);
             if (loaded) {
-                counter += L"  —  " + i18n::tr(IDS_DET_SS_HINT);
+                counter += L" - " + i18n::tr(IDS_DET_SS_HINT);
             }
             SetWindowTextW(GetDlgItem(panel, IDC_DET_SS_COUNTER), counter.c_str());
 
@@ -170,7 +170,7 @@ namespace ocapps::gui {
             const int wy = std::max(0, (GetSystemMetrics(SM_CYSCREEN) - wh) / 2);
             SetWindowPos(hwnd, HWND_TOP, wx, wy, ww, wh, SWP_SHOWWINDOW);
 
-            const std::wstring title = i18n::utf8_to_wide(lb.ds->row.raw.name) + L" — " +
+            const std::wstring title = i18n::utf8_to_wide(lb.ds->row.raw.name) + L" - " +
                 std::to_wstring(lb.ds->ss_index + 1) + L" / " + std::to_wstring(lb.ds->row.raw.screenshots.size());
             SetWindowTextW(hwnd, title.c_str());
             InvalidateRect(hwnd, nullptr, TRUE);
@@ -734,7 +734,7 @@ namespace ocapps::gui {
         if (!eff.requires_sys.min_oca.empty()) meta += L"OCA >= " + i18n::utf8_to_wide(eff.requires_sys.min_oca);
         if (eff.requires_sys.min_cpu != model::CpuLevel::Auto) {
             if (!meta.empty()) meta += L" | ";
-            meta += L"CPU >= " + i18n::utf8_to_wide(model::cpu_to_string(eff.requires_sys.min_cpu));
+            meta += L"CPU >= " + i18n::utf8_to_wide(model::cpu_to_display_string(eff.requires_sys.min_cpu));
         }
         if (!eff.deps.empty()) {
             if (!meta.empty()) meta += L" | ";

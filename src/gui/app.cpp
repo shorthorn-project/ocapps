@@ -107,11 +107,6 @@ namespace ocapps::gui {
             GetWindowRect(st.status_hwnd, &sb_rc);
             const int sb_h = sb_rc.bottom - sb_rc.top;
 
-            const int p0_w = std::clamp(w / 4, 150, 220);
-            const int p2_w = 95;
-            const int parts[3] = {p0_w, std::max(p0_w + 180, w - p2_w), -1};
-            SendMessageW(st.status_hwnd, SB_SETPARTS, 3, reinterpret_cast<LPARAM>(parts));
-
             const int pad = 6;
             const int tab_w = std::max(200, w - 2 * pad);
             const int tab_h = std::max(150, h - sb_h - 2 * pad);
@@ -134,6 +129,7 @@ namespace ocapps::gui {
             oca_layout(st, pw, ph);
             repos_layout(st, pw, ph);
             settings_layout(st, pw, ph);
+            update_status_bar(st);
         }
 
         void exclude_opaque_children(HWND parent, HDC hdc) {
@@ -665,15 +661,29 @@ namespace ocapps::gui {
         if (os_short.find(arch_w) == std::wstring::npos) {
             os_short += L" " + arch_w;
         }
-        std::wstring oca_short = st.sys.oca_installed
-            ? (st.sys.oca_version.empty() ? L"OK" : i18n::utf8_to_wide(st.sys.oca_version))
-            : L"None";
-        std::wstring p1 = os_short + L" | CPU: " + i18n::utf8_to_wide(model::cpu_to_string(st.sys.cpu_level)) +
-            L" | OCA: " + oca_short;
         std::wstring p2 = i18n::tr_fmt(IDS_SB_REPOS_COUNT, {std::to_wstring(st.repos.size())});
 
+        RECT rc{};
+        GetClientRect(st.main_hwnd, &rc);
+        const int w = std::max(300, static_cast<int>(rc.right - rc.left));
+        auto measure_w = [&](const std::wstring& s, int pad_px) {
+            HDC hdc = GetDC(st.status_hwnd);
+            HGDIOBJ old = hdc ? SelectObject(hdc, st.ui_font) : nullptr;
+            SIZE sz{};
+            if (hdc) GetTextExtentPoint32W(hdc, s.c_str(), static_cast<int>(s.size()), &sz);
+            if (old) SelectObject(hdc, old);
+            if (hdc) ReleaseDC(st.status_hwnd, hdc);
+            return static_cast<int>(sz.cx) + pad_px;
+        };
+        const int p2_w = std::max(72, measure_w(p2, 28));
+        const int p1_w = std::max(120, measure_w(os_short, 18));
+        const int p0_end = std::max(120, w - p2_w - p1_w);
+        const int p1_end = std::max(p0_end + 80, w - p2_w);
+        const int parts[3] = {p0_end, p1_end, -1};
+        SendMessageW(st.status_hwnd, SB_SETPARTS, 3, reinterpret_cast<LPARAM>(parts));
+
         SendMessageW(st.status_hwnd, SB_SETTEXTW, 0, reinterpret_cast<LPARAM>(p0.c_str()));
-        SendMessageW(st.status_hwnd, SB_SETTEXTW, 1, reinterpret_cast<LPARAM>(p1.c_str()));
+        SendMessageW(st.status_hwnd, SB_SETTEXTW, 1, reinterpret_cast<LPARAM>(os_short.c_str()));
         SendMessageW(st.status_hwnd, SB_SETTEXTW, 2, reinterpret_cast<LPARAM>(p2.c_str()));
     }
 

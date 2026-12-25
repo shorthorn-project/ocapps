@@ -146,7 +146,7 @@ namespace ocapps::gui {
             } else if (eff.requires_sys.arch != model::Arch::Any) {
                 title += L"  [" + i18n::utf8_to_wide(model::arch_to_string(eff.requires_sys.arch)) + L"]";
             }
-            title += L"  —  " + i18n::utf8_to_wide(row.repo_id);
+            title += L" - " + i18n::utf8_to_wide(row.repo_id);
 
             std::wstring desc = eff.description.empty() ? L"" : i18n::utf8_to_wide(eff.description);
 
@@ -156,7 +156,7 @@ namespace ocapps::gui {
             }
             if (eff.requires_sys.min_cpu != model::CpuLevel::Auto) {
                 if (!reqs.empty()) reqs += L", ";
-                reqs += L"CPU " + i18n::utf8_to_wide(model::cpu_to_string(eff.requires_sys.min_cpu));
+                reqs += L"CPU " + i18n::utf8_to_wide(model::cpu_to_display_string(eff.requires_sys.min_cpu));
             }
             if (row.resolved.fallback_used && !row.resolved.reason.empty()) {
                 if (!reqs.empty()) reqs += L", ";

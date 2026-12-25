@@ -75,6 +75,7 @@ namespace ocapps::oca_releases {
                                      const std::vector<Release>& canary, Channel fallback);
 
     AssetAdvice evaluate_asset(const Asset& asset, const system::SystemInfo& sys);
+    std::vector<int> eligible_asset_indices(const Release& rel, const system::SystemInfo& sys);
     int recommend_asset_index(const Release& rel, const system::SystemInfo& sys);
 
     bool extract_oca_pack(const std::filesystem::path& zip_path, const std::filesystem::path& out_dir,

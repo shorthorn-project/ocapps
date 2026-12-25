@@ -299,7 +299,7 @@ namespace ocapps::gui {
             arch_w += L"  |  RAM: " + std::to_wstring(st.sys.total_ram_mb) + L" MB";
             if (st.sys.pae_enabled) arch_w += L" (PAE)";
         }
-        std::wstring cpu_w = i18n::utf8_to_wide(model::cpu_to_string(st.sys.cpu_level));
+        std::wstring cpu_w = i18n::utf8_to_wide(model::cpu_to_display_string(st.sys.cpu_level));
         if (st.sys.hw_avx && static_cast<int>(st.sys.cpu_level) < static_cast<int>(model::CpuLevel::Avx)) {
             cpu_w += st.sys.hw_avx2 ? L"  (HW: AVX2)" : L"  (HW: AVX)";
         }
@@ -354,7 +354,7 @@ namespace ocapps::gui {
         EnableWindow(GetDlgItem(p, IDC_SET_PART_CLR), cs.part_count > 0);
 
         std::wstring db_status = st.state_db.last_error().empty()
-            ? (L"OK — " + std::to_wstring(st.state_db.list().size()))
+            ? (L"OK - " + std::to_wstring(st.state_db.list().size()))
             : i18n::utf8_to_wide(st.state_db.last_error());
         SetWindowTextW(GetDlgItem(p, IDC_SET_DB_TXT),
                        i18n::tr_fmt(IDS_LBL_STATE_DB, {st.ctx.db_path.wstring(), db_status}).c_str());

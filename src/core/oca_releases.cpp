@@ -468,6 +468,23 @@ namespace ocapps::oca_releases {
         return {AssetSuitability::Compatible, ""};
     }
 
+    std::vector<int> eligible_asset_indices(const Release& rel, const system::SystemInfo& sys) {
+        std::vector<int> out;
+        out.reserve(rel.assets.size());
+        for (size_t i = 0; i < rel.assets.size(); ++i) {
+            const auto adv = evaluate_asset(rel.assets[i], sys);
+            if (adv.suitability == AssetSuitability::Recommended || adv.suitability == AssetSuitability::Compatible) {
+                out.push_back(static_cast<int>(i));
+            }
+        }
+        if (out.empty()) {
+            for (size_t i = 0; i < rel.assets.size(); ++i) {
+                out.push_back(static_cast<int>(i));
+            }
+        }
+        return out;
+    }
+
     int recommend_asset_index(const Release& rel, const system::SystemInfo& sys) {
         if (rel.assets.empty()) return -1;
         auto find_pred = [&](auto pred) -> int {

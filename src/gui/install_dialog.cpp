@@ -352,12 +352,12 @@ namespace ocapps::gui {
                         const int pos = static_cast<int>((sp->done * 1000ull) / sp->total);
                         SendMessageW(pb_item, PBM_SETPOS, std::clamp(pos, 0, 1000), 0);
                         const int pct = static_cast<int>((sp->done * 100ull) / sp->total);
-                        const std::wstring stats = std::to_wstring(pct) + L"%  —  " + format_bytes(sp->done) +
-                            L" / " + format_bytes(sp->total) + L"  —  " + format_speed(sp->speed_bps);
+                        const std::wstring stats = std::to_wstring(pct) + L"% - " + format_bytes(sp->done) +
+                            L" / " + format_bytes(sp->total) + L" - " + format_speed(sp->speed_bps);
                         SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STATS), stats.c_str());
                     } else if (sp->stage == installer::Stage::Downloading && sp->done > 0) {
                         const std::wstring stats =
-                            format_bytes(sp->done) + L"  —  " + format_speed(sp->speed_bps);
+                            format_bytes(sp->done) + L" - " + format_speed(sp->speed_bps);
                         SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STATS), stats.c_str());
                     } else if (sp->stage == installer::Stage::Done) {
                         SendMessageW(pb_item, PBM_SETPOS, 1000, 0);

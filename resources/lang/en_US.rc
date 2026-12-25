@@ -35,7 +35,7 @@ BEGIN
     IDS_TAB_INSTALLED           "Installed"
     IDS_TAB_OCA                 "One-Core-API"
     IDS_TAB_REPOSITORIES        "Repositories"
-    IDS_TAB_SETTINGS            "System && Settings"
+    IDS_TAB_SETTINGS            "Settings"
 
     IDS_LBL_SEARCH              "Search:"
     IDS_LBL_REPO                "Repo:"

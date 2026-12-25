@@ -354,8 +354,8 @@ namespace ocapps::installer {
                                                                    : inspect::inspect_pe(payload);
             if (rep.valid_pe && static_cast<int>(rep.mandatory_cpu) > static_cast<int>(sys.cpu_level)) {
                 const std::string warn = pkg.id + ": binary appears to require CPU " +
-                    std::string(model::cpu_to_string(rep.mandatory_cpu)) + " (host has " +
-                    std::string(model::cpu_to_string(sys.cpu_level)) + ")";
+                    std::string(model::cpu_to_display_string(rep.mandatory_cpu)) + " (host has " +
+                    std::string(model::cpu_to_display_string(sys.cpu_level)) + ")";
                 res.warnings.push_back(warn);
                 if (opts.on_cpu_warning && !opts.force && !opts.on_cpu_warning(warn)) {
                     res.cancelled = true;
@@ -453,8 +453,8 @@ namespace ocapps::installer {
                 const auto rep = inspect::inspect_pe(t);
                 if (rep.valid_pe && static_cast<int>(rep.mandatory_cpu) > static_cast<int>(sys.cpu_level)) {
                     res.warnings.push_back(t + ": requires CPU " +
-                                           std::string(model::cpu_to_string(rep.mandatory_cpu)) + " (host has " +
-                                           std::string(model::cpu_to_string(sys.cpu_level)) + ")");
+                                           std::string(model::cpu_to_display_string(rep.mandatory_cpu)) + " (host has " +
+                                           std::string(model::cpu_to_display_string(sys.cpu_level)) + ")");
                 }
             }
         }

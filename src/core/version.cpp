@@ -51,6 +51,24 @@ namespace ocapps::model {
         }
     }
 
+    std::string_view cpu_to_display_string(CpuLevel cpu) {
+        switch (cpu) {
+        case CpuLevel::I586: return "i586";
+        case CpuLevel::Pentium2: return "Pentium II";
+        case CpuLevel::Mmx: return "MMX";
+        case CpuLevel::Sse: return "SSE";
+        case CpuLevel::Sse2: return "SSE2";
+        case CpuLevel::Sse3: return "SSE3";
+        case CpuLevel::Ssse3: return "SSSE3";
+        case CpuLevel::Sse4_1: return "SSE 4.1";
+        case CpuLevel::Sse4_2: return "SSE 4.2";
+        case CpuLevel::Avx: return "AVX";
+        case CpuLevel::Avx2: return "AVX2";
+        case CpuLevel::Auto:
+        default: return "Auto";
+        }
+    }
+
     CpuLevel parse_cpu(std::string_view s) {
         const std::string low = lower_copy(s);
         if (low == "i586" || low == "pentium") return CpuLevel::I586;

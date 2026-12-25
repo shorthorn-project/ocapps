@@ -36,6 +36,7 @@ namespace ocapps::gui {
 
         struct CanaryDlgState {
             const oca_releases::Release* rel = nullptr;
+            std::vector<int> visible_assets;
             int selected_asset = 0;
             bool accepted = false;
             bool done = false;
@@ -53,7 +54,10 @@ namespace ocapps::gui {
                         return 0;
                     }
                     if (id >= IDC_OCADLG_VAR_BASE && id < IDC_OCADLG_VAR_BASE + 8) {
-                        cs->selected_asset = static_cast<int>(id - IDC_OCADLG_VAR_BASE);
+                        const size_t pos = static_cast<size_t>(id - IDC_OCADLG_VAR_BASE);
+                        if (pos < cs->visible_assets.size()) {
+                            cs->selected_asset = cs->visible_assets[pos];
+                        }
                         return 0;
                     }
                     if (id == IDC_OCADLG_OK || id == IDOK) {
@@ -111,12 +115,19 @@ namespace ocapps::gui {
 
             CanaryDlgState cs;
             cs.rel = &rel;
+            cs.visible_assets = oca_releases::eligible_asset_indices(rel, st.sys);
+            if (cs.visible_assets.size() > 8) cs.visible_assets.resize(8);
             const int rec = oca_releases::recommend_asset_index(rel, st.sys);
-            cs.selected_asset = (asset_idx >= 0 && static_cast<size_t>(asset_idx) < rel.assets.size())
-                ? asset_idx
-                : std::max(0, rec);
+            const bool init_in_vis =
+                std::find(cs.visible_assets.begin(), cs.visible_assets.end(), asset_idx) != cs.visible_assets.end();
+            cs.selected_asset = init_in_vis ? asset_idx
+                                            : (!cs.visible_assets.empty() ? cs.visible_assets.front() : std::max(0, rec));
+            if (!init_in_vis &&
+                std::find(cs.visible_assets.begin(), cs.visible_assets.end(), rec) != cs.visible_assets.end()) {
+                cs.selected_asset = rec;
+            }
 
-            const int num_assets = static_cast<int>(std::min<size_t>(rel.assets.size(), 8));
+            const int num_assets = static_cast<int>(cs.visible_assets.size());
             const int var_grp_h = 28 + num_assets * 24 + 8;
             const int dlg_w = 500;
             const int dlg_h = 195 + var_grp_h;
@@ -158,12 +169,13 @@ namespace ocapps::gui {
             HWND grp = mk(L"BUTTON", i18n::tr(IDS_OCA_VAR_GRP), BS_GROUPBOX, pad, grp_y, cw - 2 * pad, var_grp_h,
                           IDC_OCADLG_VAR_GRP);
             for (int i = 0; i < num_assets; ++i) {
+                const int aidx = cs.visible_assets[static_cast<size_t>(i)];
                 const std::wstring lbl =
-                    oca_format_asset_label(rel.assets[static_cast<size_t>(i)], i == rec, st.sys);
+                    oca_format_asset_label(rel.assets[static_cast<size_t>(aidx)], aidx == rec, st.sys);
                 const DWORD st_flags = WS_TABSTOP | BS_AUTORADIOBUTTON | ((i == 0) ? WS_GROUP : 0);
                 HWND r = mk(L"BUTTON", lbl, st_flags, pad + 14, grp_y + 22 + i * 24, cw - 2 * pad - 28, 20,
                             static_cast<UINT>(IDC_OCADLG_VAR_BASE + i));
-                if (i == cs.selected_asset) {
+                if (aidx == cs.selected_asset) {
                     SendMessageW(r, BM_SETCHECK, BST_CHECKED, 0);
                 }
             }
@@ -247,8 +259,8 @@ namespace ocapps::gui {
                             const int pos = static_cast<int>((p->done * 1000ull) / p->total);
                             SendMessageW(pb, PBM_SETPOS, std::clamp(pos, 0, 1000), 0);
                             const int pct = static_cast<int>((p->done * 100ull) / p->total);
-                            const std::wstring stats = std::to_wstring(pct) + L"%  —  " + format_bytes(p->done) +
-                                L" / " + format_bytes(p->total) + L"  —  " + format_speed_bps(p->speed);
+                            const std::wstring stats = std::to_wstring(pct) + L"% - " + format_bytes(p->done) +
+                                L" / " + format_bytes(p->total) + L" - " + format_speed_bps(p->speed);
                             SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STATS), stats.c_str());
                         }
                     } else if (p->stage == OcaStage::Extracting) {
@@ -508,12 +520,12 @@ namespace ocapps::gui {
                                         const system::SystemInfo& sys) {
         std::wstring lbl = i18n::utf8_to_wide(asset.name) + L"  (" + format_bytes(asset.size);
         if (is_recommended) {
-            lbl += L" — " + i18n::tr(IDS_OCA_RECOMMENDED);
+            lbl += L" - " + i18n::tr(IDS_OCA_RECOMMENDED);
         } else {
             const auto adv = oca_releases::evaluate_asset(asset, sys);
             const std::wstring badge = oca_advice_badge(adv);
             if (!badge.empty()) {
-                lbl += L" — " + badge;
+                lbl += L" - " + badge;
             }
         }
         lbl += L")";
