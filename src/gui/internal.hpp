@@ -197,6 +197,9 @@ namespace ocapps::gui {
     void run_install_flow(AppState& st, const std::vector<model::Package>& selected_pkgs, bool force_override = false);
     void run_download_flow(AppState& st, const std::vector<model::Package>& selected_pkgs);
     void run_oca_install_flow(AppState& st, const oca_releases::Release& rel, int initial_asset_idx);
+    std::wstring oca_format_asset_label(const oca_releases::Asset& asset, bool is_recommended,
+                                        const system::SystemInfo& sys);
+    std::wstring oca_advice_badge(const oca_releases::AssetAdvice& advice);
 
     void tray_ensure(AppState& st);
     void tray_remove(AppState& st);

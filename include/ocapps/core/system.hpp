@@ -10,6 +10,11 @@ namespace ocapps::system {
 
     struct SystemInfo {
         model::CpuLevel cpu_level = model::CpuLevel::I586;
+        bool hw_avx = false;
+        bool hw_avx2 = false;
+        bool hw_pae = false;
+        bool pae_enabled = false;
+        uint64_t total_ram_mb = 0;
         model::Arch os_arch = model::Arch::X86;
         bool oca_installed = false;
         std::string oca_version;

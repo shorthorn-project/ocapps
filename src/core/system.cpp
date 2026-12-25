@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include "ocapps/core/utils.hpp"
 #include "ocapps/core/version.hpp"
 
@@ -121,50 +122,104 @@ namespace ocapps::system {
         }
 #endif
 
-    } // namespace
+        struct CpuCaps {
+            model::CpuLevel level = model::CpuLevel::I586;
+            bool hw_avx = false;
+            bool hw_avx2 = false;
+            bool hw_pae = false;
+        };
 
-    model::CpuLevel detect_cpu_level() {
+        CpuCaps probe_cpu_caps() {
+            CpuCaps caps;
 #if defined(__i386__) || defined(__x86_64__)
-        if (!has_cpuid()) {
-            return model::CpuLevel::I586;
-        }
+            if (!has_cpuid()) {
+                return caps;
+            }
 
-        uint32_t max_leaf = 0, ebx = 0, ecx = 0, edx = 0;
-        run_cpuid(0, 0, max_leaf, ebx, ecx, edx);
-        if (max_leaf < 1) {
-            return model::CpuLevel::I586;
-        }
+            uint32_t max_leaf = 0, ebx = 0, ecx = 0, edx = 0;
+            run_cpuid(0, 0, max_leaf, ebx, ecx, edx);
+            if (max_leaf < 1) {
+                return caps;
+            }
 
-        uint32_t eax1 = 0, ebx1 = 0, ecx1 = 0, edx1 = 0;
-        run_cpuid(1, 0, eax1, ebx1, ecx1, edx1);
+            uint32_t eax1 = 0, ebx1 = 0, ecx1 = 0, edx1 = 0;
+            run_cpuid(1, 0, eax1, ebx1, ecx1, edx1);
 
-        model::CpuLevel level = model::CpuLevel::I586;
-        if (edx1 & (1u << 15)) level = model::CpuLevel::Pentium2;
-        if (edx1 & (1u << 23)) level = model::CpuLevel::Mmx;
-        if (edx1 & (1u << 25)) level = model::CpuLevel::Sse;
-        if (edx1 & (1u << 26)) level = model::CpuLevel::Sse2;
-        if (ecx1 & (1u << 0)) level = model::CpuLevel::Sse3;
-        if (ecx1 & (1u << 9)) level = model::CpuLevel::Ssse3;
-        if (ecx1 & (1u << 19)) level = model::CpuLevel::Sse4_1;
-        if (ecx1 & (1u << 20)) level = model::CpuLevel::Sse4_2;
+            if (edx1 & (1u << 6)) caps.hw_pae = true;
+            if (edx1 & (1u << 15)) caps.level = model::CpuLevel::Pentium2;
+            if (edx1 & (1u << 23)) caps.level = model::CpuLevel::Mmx;
+            if (edx1 & (1u << 25)) caps.level = model::CpuLevel::Sse;
+            if (edx1 & (1u << 26)) caps.level = model::CpuLevel::Sse2;
+            if (ecx1 & (1u << 0)) caps.level = model::CpuLevel::Sse3;
+            if (ecx1 & (1u << 9)) caps.level = model::CpuLevel::Ssse3;
+            if (ecx1 & (1u << 19)) caps.level = model::CpuLevel::Sse4_1;
+            if (ecx1 & (1u << 20)) caps.level = model::CpuLevel::Sse4_2;
 
-        const bool has_osxsave = (ecx1 & (1u << 27)) != 0;
-        const bool has_avx = (ecx1 & (1u << 28)) != 0;
-        if (has_osxsave && has_avx && ((read_xcr0() & 0x6u) == 0x6u)) {
-            level = model::CpuLevel::Avx;
+            const bool has_osxsave = (ecx1 & (1u << 27)) != 0;
+            const bool has_avx = (ecx1 & (1u << 28)) != 0;
+            caps.hw_avx = has_avx;
             if (max_leaf >= 7) {
                 uint32_t eax7 = 0, ebx7 = 0, ecx7 = 0, edx7 = 0;
                 run_cpuid(7, 0, eax7, ebx7, ecx7, edx7);
-                if (ebx7 & (1u << 5)) {
-                    level = model::CpuLevel::Avx2;
+                caps.hw_avx2 = has_avx && ((ebx7 & (1u << 5)) != 0);
+            }
+            if (has_osxsave && has_avx && ((read_xcr0() & 0x6u) == 0x6u)) {
+                caps.level = caps.hw_avx2 ? model::CpuLevel::Avx2 : model::CpuLevel::Avx;
+            }
+#else
+            caps.level = model::CpuLevel::Pentium2;
+#endif
+            return caps;
+        }
+
+        uint64_t detect_total_ram_mb() {
+#ifdef _WIN32
+            HMODULE k32 = GetModuleHandleA("kernel32.dll");
+            if (k32) {
+                using GetPhysMem_t = BOOL(WINAPI*)(PULONGLONG);
+                auto fn_phys = reinterpret_cast<GetPhysMem_t>(
+                    reinterpret_cast<void*>(GetProcAddress(k32, "GetPhysicallyInstalledSystemMemory")));
+                ULONGLONG kb = 0;
+                if (fn_phys && fn_phys(&kb) && kb > 0) {
+                    return static_cast<uint64_t>(kb / 1024ull);
+                }
+
+                using GlobalMemEx_t = BOOL(WINAPI*)(LPMEMORYSTATUSEX);
+                auto fn_ex = reinterpret_cast<GlobalMemEx_t>(
+                    reinterpret_cast<void*>(GetProcAddress(k32, "GlobalMemoryStatusEx")));
+                MEMORYSTATUSEX ms{};
+                ms.dwLength = sizeof(ms);
+                if (fn_ex && fn_ex(&ms) && ms.ullTotalPhys > 0) {
+                    return static_cast<uint64_t>(ms.ullTotalPhys / (1024ull * 1024ull));
                 }
             }
-        }
-        return level;
+            MEMORYSTATUS ms32{};
+            ms32.dwLength = sizeof(ms32);
+            GlobalMemoryStatus(&ms32);
+            return static_cast<uint64_t>(ms32.dwTotalPhys / (1024ull * 1024ull));
 #else
-        return model::CpuLevel::Pentium2;
+            std::ifstream in("/proc/meminfo");
+            std::string key;
+            uint64_t kb = 0;
+            while (in >> key >> kb) {
+                if (key == "MemTotal:") return kb / 1024ull;
+                in.ignore(256, '\n');
+            }
+            return 0;
 #endif
-    }
+        }
+
+        bool detect_pae_enabled() {
+#ifdef _WIN32
+            return IsProcessorFeaturePresent(PF_PAE_ENABLED) != FALSE;
+#else
+            return false;
+#endif
+        }
+
+    } // namespace
+
+    model::CpuLevel detect_cpu_level() { return probe_cpu_caps().level; }
 
     model::Arch detect_os_arch() {
 #ifdef _WIN32
@@ -218,7 +273,13 @@ namespace ocapps::system {
 
     SystemInfo probe_system() {
         SystemInfo info;
-        info.cpu_level = detect_cpu_level();
+        const CpuCaps caps = probe_cpu_caps();
+        info.cpu_level = caps.level;
+        info.hw_avx = caps.hw_avx;
+        info.hw_avx2 = caps.hw_avx2;
+        info.hw_pae = caps.hw_pae;
+        info.pae_enabled = detect_pae_enabled();
+        info.total_ram_mb = detect_total_ram_mb();
         info.os_arch = detect_os_arch();
         auto [oca_ok, oca_ver] = detect_oca_version();
         info.oca_installed = oca_ok;
