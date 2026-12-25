@@ -13,26 +13,6 @@ namespace ocapps::gui {
         constexpr const wchar_t* kCanvasClass = L"OCAppsScreenshotCanvas";
         constexpr const wchar_t* kLightboxClass = L"OCAppsScreenshotLightbox";
 
-        bool is_themed_ui() {
-            HMODULE uxt = LoadLibraryW(L"uxtheme.dll");
-            if (!uxt) return false;
-            using Fn = BOOL(WINAPI*)();
-            auto fn = reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(uxt, "IsAppThemed")));
-            const bool res = fn ? (fn() != FALSE) : false;
-            FreeLibrary(uxt);
-            return res;
-        }
-
-        COLORREF panel_bg_color() {
-            static const bool themed = is_themed_ui();
-            return GetSysColor(themed ? COLOR_WINDOW : COLOR_BTNFACE);
-        }
-
-        HBRUSH panel_bg_brush() {
-            static const bool themed = is_themed_ui();
-            return GetSysColorBrush(themed ? COLOR_WINDOW : COLOR_BTNFACE);
-        }
-
         struct DetailsState {
             AppState* app = nullptr;
             CatalogRow row;
@@ -47,8 +27,6 @@ namespace ocapps::gui {
             std::string ss_bmp_src;
             int ss_bmp_w = 0;
             int ss_bmp_h = 0;
-            int ss_draw_w = 0;
-            int ss_draw_h = 0;
 
             HWND lightbox = nullptr;
             HFONT title_font = nullptr;
@@ -76,7 +54,7 @@ namespace ocapps::gui {
                 if (auto img = ds.app->media_cache.get_image(src)) {
                     if (ds.icon_bmp && ds.icon_bmp_src == src) return;
                     if (ds.icon_bmp) DeleteObject(ds.icon_bmp);
-                    ds.icon_bmp = media::create_dib_scaled(*img, 64, 64, panel_bg_color());
+                    ds.icon_bmp = media::create_dib_scaled(*img, 64, 64, win32::page_bg_color());
                     ds.icon_bmp_src = src;
                     return;
                 }
@@ -319,19 +297,21 @@ namespace ocapps::gui {
                                                                     static_cast<double>(avail_h) / img->height));
                         const int dw = std::max(1, static_cast<int>(img->width * scale));
                         const int dh = std::max(1, static_cast<int>(img->height * scale));
-                        if (!ds->ss_bmp || ds->ss_bmp_src != src || ds->ss_bmp_w != dw || ds->ss_bmp_h != dh) {
+                        if (!ds->ss_bmp || ds->ss_bmp_src != src) {
                             if (ds->ss_bmp) DeleteObject(ds->ss_bmp);
-                            ds->ss_bmp = media::create_dib_scaled(*img, dw, dh, bg_col);
+                            ds->ss_bmp = media::create_dib_full(*img, bg_col);
                             ds->ss_bmp_src = src;
-                            ds->ss_bmp_w = dw;
-                            ds->ss_bmp_h = dh;
+                            ds->ss_bmp_w = img->width;
+                            ds->ss_bmp_h = img->height;
                         }
                         if (ds->ss_bmp) {
                             HDC img_dc = CreateCompatibleDC(mem);
                             HGDIOBJ old_i = SelectObject(img_dc, ds->ss_bmp);
                             const int ox = (w - dw) / 2;
                             const int oy = (h - dh) / 2;
-                            BitBlt(mem, ox, oy, dw, dh, img_dc, 0, 0, SRCCOPY);
+                            SetStretchBltMode(mem, HALFTONE);
+                            SetBrushOrgEx(mem, 0, 0, nullptr);
+                            StretchBlt(mem, ox, oy, dw, dh, img_dc, 0, 0, ds->ss_bmp_w, ds->ss_bmp_h, SRCCOPY);
                             HPEN frame = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DSHADOW));
                             HGDIOBJ old_p = SelectObject(mem, frame);
                             HGDIOBJ old_b = SelectObject(mem, GetStockObject(NULL_BRUSH));
@@ -367,21 +347,6 @@ namespace ocapps::gui {
             return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
 
-        void exclude_opaque_det(HWND parent, HDC hdc) {
-            for (HWND ch = GetWindow(parent, GW_CHILD); ch; ch = GetWindow(ch, GW_HWNDNEXT)) {
-                if (!IsWindowVisible(ch)) continue;
-                wchar_t cls[32]{};
-                GetClassNameW(ch, cls, 32);
-                const DWORD style = static_cast<DWORD>(GetWindowLongW(ch, GWL_STYLE));
-                if (_wcsicmp(cls, L"Static") == 0) continue;
-                if (_wcsicmp(cls, L"Button") == 0 && (style & BS_TYPEMASK) == BS_GROUPBOX) continue;
-                RECT r{};
-                GetWindowRect(ch, &r);
-                MapWindowPoints(nullptr, parent, reinterpret_cast<LPPOINT>(&r), 2);
-                ExcludeClipRect(hdc, r.left, r.top, r.right, r.bottom);
-            }
-        }
-
         LRESULT CALLBACK details_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             auto* ds = reinterpret_cast<DetailsState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
             switch (msg) {
@@ -390,8 +355,8 @@ namespace ocapps::gui {
                 RECT rc{};
                 GetClientRect(hwnd, &rc);
                 const int saved = SaveDC(hdc);
-                exclude_opaque_det(hwnd, hdc);
-                FillRect(hdc, &rc, panel_bg_brush());
+                win32::exclude_opaque_children(hwnd, hdc);
+                FillRect(hdc, &rc, win32::page_bg_brush());
                 RestoreDC(hdc, saved);
                 return 1;
             }
@@ -419,7 +384,7 @@ namespace ocapps::gui {
                 HDC hdc = reinterpret_cast<HDC>(wParam);
                 HWND ctl = reinterpret_cast<HWND>(lParam);
                 SetBkMode(hdc, OPAQUE);
-                SetBkColor(hdc, panel_bg_color());
+                SetBkColor(hdc, win32::page_bg_color());
                 if (ds && ctl) {
                     const int cid = GetDlgCtrlID(ctl);
                     if (cid == IDC_DET_REPO_LBL || cid == IDC_DET_SUBTITLE || cid == IDC_DET_META_LINE ||
@@ -432,7 +397,7 @@ namespace ocapps::gui {
                         else SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT));
                     }
                 }
-                return reinterpret_cast<LRESULT>(panel_bg_brush());
+                return reinterpret_cast<LRESULT>(win32::page_bg_brush());
             }
             case WM_COMMAND:
                 if (ds && ds->app) {
@@ -449,26 +414,8 @@ namespace ocapps::gui {
                         return 0;
                     case IDC_DET_UNINSTALL:
                         if (ds->has_row && ds->row.installed) {
-                            if (needs_vista_uac(st)) {
-                                prompt_relaunch_elevated(st);
-                                return 0;
-                            }
-                            const auto msg_w = i18n::tr_fmt(
-                                IDS_CONFIRM_UNINSTALL,
-                                {i18n::utf8_to_wide(ds->row.raw.name),
-                                 i18n::utf8_to_wide(st.state_db.get_version(ds->row.pkg_id))});
-                            if (MessageBoxW(st.main_hwnd, msg_w.c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
-                                            MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                                const auto res = installer::uninstall_package(ds->row.pkg_id, st.state_db);
-                                if (!res.ok) {
-                                    const auto err = i18n::tr_fmt(
-                                        IDS_UNINSTALL_FAIL,
-                                        {i18n::utf8_to_wide(ds->row.raw.name), i18n::utf8_to_wide(res.error)});
-                                    MessageBoxW(st.main_hwnd, err.c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
-                                                MB_ICONERROR | MB_OK);
-                                }
-                                refresh_all_tabs(st);
-                            }
+                            run_uninstall_flow(st, ds->row.pkg_id, ds->row.raw.name,
+                                               st.state_db.get_version(ds->row.pkg_id), false);
                         }
                         return 0;
                     case IDC_DET_SS_PREV:
@@ -731,7 +678,13 @@ namespace ocapps::gui {
                                                : i18n::utf8_to_wide(eff.description).c_str());
 
         std::wstring meta;
-        if (!eff.requires_sys.min_oca.empty()) meta += L"OCA >= " + i18n::utf8_to_wide(eff.requires_sys.min_oca);
+        if (!eff.requires_sys.min_oca.empty()) {
+            if (eff.requires_sys.min_oca == "installed" || eff.requires_sys.min_oca == "any") {
+                meta += L"OCA required";
+            } else {
+                meta += L"OCA >= " + i18n::utf8_to_wide(eff.requires_sys.min_oca);
+            }
+        }
         if (eff.requires_sys.min_cpu != model::CpuLevel::Auto) {
             if (!meta.empty()) meta += L" | ";
             meta += L"CPU >= " + i18n::utf8_to_wide(model::cpu_to_display_string(eff.requires_sys.min_cpu));
@@ -774,13 +727,21 @@ namespace ocapps::gui {
         details_view_layout(st, rc.right, rc.bottom);
     }
 
+    void details_view_clear_icon_refs(AppState& st) {
+        if (!st.details_hwnd) return;
+        auto* ds = reinterpret_cast<DetailsState*>(GetWindowLongPtrW(st.details_hwnd, GWLP_USERDATA));
+        if (ds) ds->fallback_icon = nullptr;
+    }
+
     void details_view_on_media_ready(AppState& st, const std::string& source) {
         HWND p = st.details_hwnd;
         if (!p) return;
         auto* ds = reinterpret_cast<DetailsState*>(GetWindowLongPtrW(p, GWLP_USERDATA));
         if (!ds || !ds->has_row) return;
 
-        if (!ds->row.raw.icon.empty() && ds->row.raw.icon == source) {
+        const bool icon_match = (source.starts_with("pkg:") && std::string_view(source).substr(4) == ds->row.key) ||
+            (!ds->row.raw.icon.empty() && ds->row.raw.icon == source);
+        if (icon_match) {
             rebuild_icon_bitmap(*ds);
             RECT r{12, 42, 76, 106};
             InvalidateRect(p, &r, TRUE);

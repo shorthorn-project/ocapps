@@ -3,6 +3,7 @@
 
 #include <shlobj.h>
 #include <filesystem>
+#include "ocapps/core/utils.hpp"
 
 namespace ocapps::gui {
 
@@ -23,10 +24,6 @@ namespace ocapps::gui {
                 if (r.id == id) return &r;
             }
             return nullptr;
-        }
-
-        bool is_http(std::string_view s) {
-            return s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0;
         }
 
     } // namespace
@@ -173,7 +170,7 @@ namespace ocapps::gui {
             std::wstring rev_w = loaded ? (L"r" + std::to_wstring(loaded->revision)) : L"-";
             std::wstring cnt_w = loaded ? std::to_wstring(pkg_count) : L"0";
             std::wstring upd_w = loaded ? i18n::utf8_to_wide(loaded->updated_at) : L"-";
-            std::wstring st_w = loaded ? (is_http(src.path_or_url) ? L"OK (ETag)" : L"OK (Local)") : L"Not synced";
+            std::wstring st_w = loaded ? (utils::is_http_url(src.path_or_url) ? L"OK (ETag)" : L"OK (Local)") : L"Not synced";
 
             LVITEMW item{};
             item.mask = LVIF_TEXT;
@@ -198,11 +195,7 @@ namespace ocapps::gui {
             st.sync_log_text += L"\r\n";
         }
         st.sync_log_text += line;
-        HWND edit = GetDlgItem(st.pages[kTabRepos], IDC_REP_LOG);
-        SetWindowTextW(edit, st.sync_log_text.c_str());
-        const int len = GetWindowTextLengthW(edit);
-        SendMessageW(edit, EM_SETSEL, len, len);
-        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+        win32::append_edit_log(GetDlgItem(st.pages[kTabRepos], IDC_REP_LOG), line);
     }
 
     bool repos_on_command(AppState& st, WORD id, WORD, HWND) {
@@ -223,15 +216,23 @@ namespace ocapps::gui {
             return true;
         }
         case IDC_REP_ADD: {
+            if (st.syncing.load()) return true;
             const std::wstring sid = trim_w(get_window_text(GetDlgItem(p, IDC_REP_ID)));
             const std::wstring surl = trim_w(get_window_text(GetDlgItem(p, IDC_REP_URL)));
-            if (sid.empty() || surl.empty()) {
+            const std::string sid_u8 = i18n::wide_to_utf8(sid);
+            if (sid.empty() || surl.empty() || !utils::is_safe_id(sid_u8)) {
                 MessageBoxW(st.main_hwnd, i18n::tr(IDS_ERR_SOURCE_FIELDS).c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
                             MB_ICONWARNING | MB_OK);
                 return true;
             }
-            repo::add_source(st.ctx.config_path, i18n::wide_to_utf8(sid), i18n::wide_to_utf8(surl));
-            st.sources = repo::load_sources_config(st.ctx.config_path);
+            try {
+                repo::add_source(st.ctx.config_path, sid_u8, i18n::wide_to_utf8(surl));
+                st.sources = repo::load_sources_config(st.ctx.config_path);
+            } catch (const std::exception& e) {
+                MessageBoxW(st.main_hwnd, i18n::utf8_to_wide(e.what()).c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
+                            MB_ICONERROR | MB_OK);
+                return true;
+            }
             SetWindowTextW(GetDlgItem(p, IDC_REP_ID), L"");
             SetWindowTextW(GetDlgItem(p, IDC_REP_URL), L"");
             repos_refresh(st);
@@ -239,6 +240,7 @@ namespace ocapps::gui {
             return true;
         }
         case IDC_REP_REMOVE: {
+            if (st.syncing.load()) return true;
             HWND lv = GetDlgItem(p, IDC_REP_LIST);
             const int sel = ListView_GetNextItem(lv, -1, LVNI_SELECTED);
             if (sel < 0 || static_cast<size_t>(sel) >= st.sources.size()) return true;
@@ -246,17 +248,28 @@ namespace ocapps::gui {
             const auto msg = i18n::tr_fmt(IDS_CONFIRM_REMOVE_SRC, {i18n::utf8_to_wide(sid)});
             if (MessageBoxW(st.main_hwnd, msg.c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
                             MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                repo::remove_source(st.ctx.config_path, sid);
-                st.sources = repo::load_sources_config(st.ctx.config_path);
+                try {
+                    repo::remove_source(st.ctx.config_path, sid);
+                    st.sources = repo::load_sources_config(st.ctx.config_path);
+                } catch (const std::exception& e) {
+                    MessageBoxW(st.main_hwnd, i18n::utf8_to_wide(e.what()).c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
+                                MB_ICONERROR | MB_OK);
+                    return true;
+                }
                 start_repo_sync(st, false);
             }
             return true;
         }
         case IDC_REP_CLEAR_CACHE: {
+            if (st.syncing.load()) return true;
             std::error_code ec;
             const fs::path repos_dir = st.ctx.cache_dir / "repos";
             if (fs::exists(repos_dir, ec)) {
                 fs::remove_all(repos_dir, ec);
+                if (ec) {
+                    MessageBoxW(st.main_hwnd, i18n::utf8_to_wide(ec.message()).c_str(),
+                                i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONWARNING | MB_OK);
+                }
             }
             start_repo_sync(st, true);
             return true;

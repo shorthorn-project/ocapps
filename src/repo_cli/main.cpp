@@ -11,8 +11,17 @@
 #include "ocapps/core/net.hpp"
 #include "ocapps/core/parser.hpp"
 #include "ocapps/core/pe.hpp"
+#include "ocapps/core/repo.hpp"
 #include "ocapps/core/utils.hpp"
 #include "ocapps/core/version.hpp"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#include "ocapps/gui/i18n.hpp"
+#include "ocapps/gui/win32_util.hpp"
+#include "ocapps/repo_gui/app.hpp"
+#endif
 
 namespace fs = std::filesystem;
 using namespace ocapps;
@@ -57,29 +66,10 @@ namespace {
     }
 
     bool reindex_repo(const fs::path& dir, bool force_bump) {
-        const fs::path index_path = dir / "index.toml";
-        model::RepoIndex index = parser::parse_index_file(index_path);
-        const std::string now = utils::utc_now_iso8601();
-        bool changed = force_bump;
-
-        for (auto& ref : index.categories) {
-            const fs::path cat_path = dir / ref.file;
-            if (!fs::exists(cat_path)) {
-                std::cerr << "Warning: category file missing: " << cat_path.string() << "\n";
-                continue;
-            }
-            const std::string sha = net::sha256_file(cat_path);
-            if (sha != ref.sha256) {
-                ref.sha256 = sha;
-                ref.updated_at = now;
-                changed = true;
-            }
-        }
-
-        if (changed) {
-            index.revision = std::max<int64_t>(1, index.revision + 1);
-            index.updated_at = now;
-            parser::write_file_atomic(index_path, parser::serialize_index(index));
+        std::vector<std::string> missing;
+        const bool changed = repo::reindex_repo(dir, force_bump, nullptr, &missing);
+        for (const auto& m : missing) {
+            std::cerr << "Warning: category file missing: " << m << "\n";
         }
         return changed;
     }
@@ -423,9 +413,12 @@ namespace {
 
         if (target_arch == model::Arch::X86 || target_arch == model::Arch::X64) {
             if (!target->has_arch_variants() && !target->url.empty()) {
-                const model::Arch old_arch = (target->requires_sys.arch != model::Arch::Any)
-                    ? target->requires_sys.arch
-                    : (target_arch == model::Arch::X64 ? model::Arch::X86 : model::Arch::X64);
+                model::Arch old_arch = target->requires_sys.arch;
+                if (old_arch == model::Arch::Any) {
+                    old_arch = (action == "edit")
+                        ? target_arch
+                        : (target_arch == model::Arch::X64 ? model::Arch::X86 : model::Arch::X64);
+                }
                 model::PackageVariant migrated;
                 migrated.url = std::move(target->url);
                 migrated.sha256 = std::move(target->sha256);
@@ -438,6 +431,15 @@ namespace {
                 migrated.deps = std::move(target->deps);
                 migrated.optional_deps = std::move(target->optional_deps);
                 migrated.oca_targets = std::move(target->oca.targets);
+                target->url.clear();
+                target->sha256.clear();
+                target->options.clear();
+                target->install_dir.clear();
+                target->detect_reg.clear();
+                target->detect_file.clear();
+                target->deps.clear();
+                target->optional_deps.clear();
+                target->oca.targets.clear();
                 target->type = model::PackageType::Auto;
                 target->requires_sys.min_cpu = model::CpuLevel::Auto;
                 if (old_arch == model::Arch::X64) target->arch_x64 = std::move(migrated);
@@ -571,39 +573,86 @@ namespace {
         return 0;
     }
 
-} // namespace
-
-int main(int argc, char* argv[]) {
-    try {
-        if (argc < 2) {
-            print_usage();
-            return 1;
-        }
-        const std::string_view cmd = argv[1];
-        if (cmd == "-h" || cmd == "--help") {
-            print_usage();
-            return 0;
-        }
-        if (cmd == "init") return cmd_init(argc, argv);
-        if (cmd == "cat") return cmd_cat(argc, argv);
-        if (cmd == "pkg") return cmd_pkg(argc, argv);
-        if (cmd == "inspect") return cmd_inspect(argc, argv);
-        if (cmd == "icon") return cmd_icon(argc, argv);
-        if (cmd == "reindex") {
-            if (argc < 3) {
-                std::cerr << "Usage: ocapps-repo reindex <dir>\n";
+    int run_repo_cli(int argc, char* argv[]) {
+        try {
+            if (argc < 2) {
+                print_usage();
                 return 1;
             }
-            const bool changed = reindex_repo(argv[2], false);
-            std::cout << (changed ? "Repository reindexed and revision bumped.\n"
-                                  : "Repository already up to date.\n");
-            return 0;
+            const std::string_view cmd = argv[1];
+            if (cmd == "-h" || cmd == "--help") {
+                print_usage();
+                return 0;
+            }
+            if (cmd == "init") return cmd_init(argc, argv);
+            if (cmd == "cat") return cmd_cat(argc, argv);
+            if (cmd == "pkg") return cmd_pkg(argc, argv);
+            if (cmd == "inspect") return cmd_inspect(argc, argv);
+            if (cmd == "icon") return cmd_icon(argc, argv);
+            if (cmd == "reindex") {
+                if (argc < 3) {
+                    std::cerr << "Usage: ocapps-repo reindex <dir>\n";
+                    return 1;
+                }
+                const bool changed = reindex_repo(argv[2], false);
+                std::cout << (changed ? "Repository reindexed and revision bumped.\n"
+                                      : "Repository already up to date.\n");
+                return 0;
+            }
+            std::cerr << "Unknown command: " << cmd << "\n";
+            print_usage();
+            return 1;
+        } catch (const std::exception& e) {
+            std::cerr << "Error: " << e.what() << "\n";
+            return 1;
         }
-        std::cerr << "Unknown command: " << cmd << "\n";
-        print_usage();
-        return 1;
-    } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << "\n";
-        return 1;
     }
+
+} // namespace
+
+#ifdef _WIN32
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
+    int argc = 0;
+    LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    std::vector<std::string> utf8_args;
+    std::vector<char*> argv_ptrs;
+    if (wargv) {
+        utf8_args.reserve(static_cast<size_t>(argc));
+        argv_ptrs.reserve(static_cast<size_t>(argc));
+        for (int i = 0; i < argc; ++i) {
+            utf8_args.push_back(ocapps::gui::i18n::wide_to_utf8(wargv[i]));
+        }
+        for (auto& s : utf8_args) argv_ptrs.push_back(s.data());
+        LocalFree(wargv);
+    }
+
+    if (argv_ptrs.size() <= 1) {
+        return ocapps::repo_gui::run(hInstance, nCmdShow);
+    }
+
+    const std::string_view arg1 = argv_ptrs[1];
+    if (arg1 == "--gui") {
+        fs::path init_dir;
+        if (argv_ptrs.size() >= 3) init_dir = fs::path(argv_ptrs[2]);
+        return ocapps::repo_gui::run(hInstance, nCmdShow, init_dir);
+    }
+
+    if (argv_ptrs.size() == 2) {
+        std::error_code ec;
+        const fs::path p(arg1);
+        if (fs::is_directory(p, ec)) {
+            return ocapps::repo_gui::run(hInstance, nCmdShow, p);
+        }
+        if (p.filename() == "index.toml" && fs::is_regular_file(p, ec)) {
+            return ocapps::repo_gui::run(hInstance, nCmdShow, p.parent_path());
+        }
+    }
+
+    ocapps::gui::win32::attach_cli_console();
+    return run_repo_cli(static_cast<int>(argv_ptrs.size()), argv_ptrs.data());
 }
+#else
+int main(int argc, char* argv[]) {
+    return run_repo_cli(argc, argv);
+}
+#endif

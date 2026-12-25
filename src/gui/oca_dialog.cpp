@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <filesystem>
 #include "ocapps/core/net.hpp"
+#include "ocapps/core/utils.hpp"
 
 namespace ocapps::gui {
 
@@ -14,25 +15,6 @@ namespace ocapps::gui {
 
         constexpr const wchar_t* kCanaryDlgClass = L"OCAppsOcaCanaryDlg";
         constexpr const wchar_t* kOcaDlClass = L"OCAppsOcaDlDlg";
-
-        void center_dialog(HWND dlg, HWND parent, int w, int h) {
-            RECT prc{};
-            if (parent && GetWindowRect(parent, &prc)) {
-                const int x = prc.left + ((prc.right - prc.left) - w) / 2;
-                const int y = prc.top + ((prc.bottom - prc.top) - h) / 2;
-                SetWindowPos(dlg, nullptr, std::max(0, x), std::max(0, y), w, h, SWP_NOZORDER);
-            } else {
-                SetWindowPos(dlg, nullptr, 120, 120, w, h, SWP_NOZORDER);
-            }
-        }
-
-        std::wstring format_speed_bps(double bps) {
-            wchar_t buf[48]{};
-            if (bps >= 1024.0 * 1024.0) std::swprintf(buf, 48, L"%.1f MB/s", bps / (1024.0 * 1024.0));
-            else if (bps >= 1024.0) std::swprintf(buf, 48, L"%.0f KB/s", bps / 1024.0);
-            else std::swprintf(buf, 48, L"%.0f B/s", bps);
-            return buf;
-        }
 
         struct CanaryDlgState {
             const oca_releases::Release* rel = nullptr;
@@ -93,6 +75,9 @@ namespace ocapps::gui {
                 }
                 DestroyWindow(hwnd);
                 return 0;
+            case WM_NCDESTROY:
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                return 0;
             default:
                 break;
             }
@@ -138,7 +123,7 @@ namespace ocapps::gui {
                 nullptr);
             if (!dlg) return false;
             SetWindowLongPtrW(dlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&cs));
-            center_dialog(dlg, st.main_hwnd, dlg_w, dlg_h);
+            win32::center_dialog(dlg, st.main_hwnd, dlg_w, dlg_h);
 
             RECT crc{};
             GetClientRect(dlg, &crc);
@@ -194,11 +179,18 @@ namespace ocapps::gui {
 
             EnableWindow(st.main_hwnd, FALSE);
             MSG msg{};
-            while (!cs.done && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            while (!cs.done) {
+                const BOOL r = GetMessageW(&msg, nullptr, 0, 0);
+                if (r <= 0) {
+                    if (r == 0) PostQuitMessage(static_cast<int>(msg.wParam));
+                    cs.accepted = false;
+                    break;
+                }
                 if (IsDialogMessageW(dlg, &msg)) continue;
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            if (IsWindow(dlg)) DestroyWindow(dlg);
             EnableWindow(st.main_hwnd, TRUE);
             SetForegroundWindow(st.main_hwnd);
 
@@ -231,20 +223,9 @@ namespace ocapps::gui {
             std::thread worker;
             bool finished = false;
             bool done_loop = false;
-            std::wstring log_text;
             HWND hwnd = nullptr;
             AppState* app = nullptr;
         };
-
-        void append_oca_log(OcaDlState& ds, const std::wstring& line) {
-            if (!ds.log_text.empty()) ds.log_text += L"\r\n";
-            ds.log_text += line;
-            HWND edit = GetDlgItem(ds.hwnd, IDC_DLG_LOG);
-            SetWindowTextW(edit, ds.log_text.c_str());
-            const int len = GetWindowTextLengthW(edit);
-            SendMessageW(edit, EM_SETSEL, len, len);
-            SendMessageW(edit, EM_SCROLLCARET, 0, 0);
-        }
 
         LRESULT CALLBACK oca_dl_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             auto* ds = reinterpret_cast<OcaDlState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
@@ -260,7 +241,7 @@ namespace ocapps::gui {
                             SendMessageW(pb, PBM_SETPOS, std::clamp(pos, 0, 1000), 0);
                             const int pct = static_cast<int>((p->done * 100ull) / p->total);
                             const std::wstring stats = std::to_wstring(pct) + L"% - " + format_bytes(p->done) +
-                                L" / " + format_bytes(p->total) + L" - " + format_speed_bps(p->speed);
+                                L" / " + format_bytes(p->total) + L" - " + win32::format_speed_bps(p->speed);
                             SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STATS), stats.c_str());
                         }
                     } else if (p->stage == OcaStage::Extracting) {
@@ -276,28 +257,35 @@ namespace ocapps::gui {
             }
             case WM_APP_INST_LOG: {
                 auto* line = reinterpret_cast<std::wstring*>(lParam);
-                if (ds && line) append_oca_log(*ds, *line);
+                if (ds && line) win32::append_edit_log(GetDlgItem(hwnd, IDC_DLG_LOG), *line);
                 delete line;
                 return 0;
             }
             case WM_APP_OCA_DL_DONE: {
                 auto* r = reinterpret_cast<OcaDlDone*>(lParam);
                 if (ds && r) {
+                    HWND log_hwnd = GetDlgItem(hwnd, IDC_DLG_LOG);
                     ds->finished = true;
                     if (ds->worker.joinable()) ds->worker.join();
                     if (r->cancelled) {
                         SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STAGE), i18n::tr(IDS_STAGE_CANCELLED).c_str());
-                        append_oca_log(*ds, L"Cancelled (.part kept for resume).");
+                        win32::append_edit_log(log_hwnd, L"Cancelled (.part kept for resume).");
                     } else if (!r->ok) {
                         SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STAGE), i18n::tr(IDS_STAGE_FAILED).c_str());
-                        append_oca_log(*ds, L"Error: " + r->error);
+                        win32::append_edit_log(log_hwnd, L"Error: " + r->error);
                     } else {
-                        SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STAGE), i18n::tr(IDS_STAGE_DONE).c_str());
-                        append_oca_log(*ds, i18n::tr(IDS_OCA_LAUNCHED_OK));
                         const wchar_t* verb = (ds->app && needs_vista_uac(*ds->app)) ? L"runas" : L"open";
                         const std::filesystem::path exe_p(r->exe_path);
-                        ShellExecuteW(hwnd, verb, exe_p.wstring().c_str(), nullptr,
-                                      exe_p.parent_path().wstring().c_str(), SW_SHOWNORMAL);
+                        const HINSTANCE sh = ShellExecuteW(hwnd, verb, exe_p.wstring().c_str(), nullptr,
+                                                           exe_p.parent_path().wstring().c_str(), SW_SHOWNORMAL);
+                        if (reinterpret_cast<INT_PTR>(sh) <= 32) {
+                            SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STAGE), i18n::tr(IDS_STAGE_FAILED).c_str());
+                            win32::append_edit_log(log_hwnd, L"Error: failed to launch setup (ShellExecute code " +
+                                               std::to_wstring(reinterpret_cast<INT_PTR>(sh)) + L").");
+                        } else {
+                            SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STAGE), i18n::tr(IDS_STAGE_DONE).c_str());
+                            win32::append_edit_log(log_hwnd, i18n::tr(IDS_OCA_LAUNCHED_OK));
+                        }
                     }
                     SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_CANCEL), i18n::tr(IDS_BTN_CLOSE).c_str());
                     EnableWindow(GetDlgItem(hwnd, IDC_DLG_CANCEL), TRUE);
@@ -334,6 +322,9 @@ namespace ocapps::gui {
                 }
                 DestroyWindow(hwnd);
                 return 0;
+            case WM_NCDESTROY:
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                return 0;
             default:
                 break;
             }
@@ -365,7 +356,7 @@ namespace ocapps::gui {
             if (!dlg) return;
             ds.hwnd = dlg;
             SetWindowLongPtrW(dlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&ds));
-            center_dialog(dlg, st.main_hwnd, dlg_w, dlg_h);
+            win32::center_dialog(dlg, st.main_hwnd, dlg_w, dlg_h);
 
             RECT crc{};
             GetClientRect(dlg, &crc);
@@ -411,6 +402,11 @@ namespace ocapps::gui {
                 };
                 auto* done = new OcaDlDone();
 
+                if (!utils::is_safe_id(tag) || !utils::is_safe_id(asset_copy.name)) {
+                    done->error = L"Unsafe release tag or asset filename";
+                    PostMessageW(target, WM_APP_OCA_DL_DONE, 0, reinterpret_cast<LPARAM>(done));
+                    return;
+                }
                 const std::filesystem::path oca_dir = ctx.cache_dir / "oca" / (ch_str + "-" + tag);
                 const std::filesystem::path zip_path = oca_dir / asset_copy.name;
                 const std::filesystem::path ext_dir = oca_dir / "extracted";
@@ -491,15 +487,21 @@ namespace ocapps::gui {
 
             EnableWindow(st.main_hwnd, FALSE);
             MSG msg{};
-            while (!ds.done_loop && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            while (!ds.done_loop) {
+                const BOOL r = GetMessageW(&msg, nullptr, 0, 0);
+                if (r <= 0) {
+                    if (r == 0) PostQuitMessage(static_cast<int>(msg.wParam));
+                    break;
+                }
                 if (IsDialogMessageW(dlg, &msg)) continue;
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            ds.cancel.store(true);
             if (ds.worker.joinable()) {
-                ds.cancel.store(true);
                 ds.worker.join();
             }
+            if (IsWindow(dlg)) DestroyWindow(dlg);
             EnableWindow(st.main_hwnd, TRUE);
             SetForegroundWindow(st.main_hwnd);
         }

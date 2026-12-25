@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 #include "ocapps/core/db.hpp"
 #include "ocapps/core/model.hpp"
@@ -36,6 +37,8 @@ namespace ocapps::installer {
         std::vector<std::string> errors;
 
         [[nodiscard]] std::vector<model::Package> ordered_queue(bool include_deps, bool include_optional) const;
+        [[nodiscard]] std::vector<model::Package> ordered_queue_selected(
+            bool include_deps, const std::unordered_set<std::string>& selected_opt_ids) const;
     };
 
     struct InstallOptions {
@@ -64,6 +67,8 @@ namespace ocapps::installer {
                                    const system::SystemInfo& sys, bool skip_deps = false, bool force = false,
                                    RuntimeDetector runtime_detector = {},
                                    model::Arch preferred_arch = model::Arch::Any);
+
+    std::string package_download_filename(const model::Package& pkg);
 
     ActionResult install_package(const model::Package& pkg, db::StateDB& state_db, const system::SystemInfo& sys,
                                  const InstallOptions& opts);

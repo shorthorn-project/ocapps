@@ -85,9 +85,6 @@ namespace ocapps::gui::i18n {
         g_active = resolve_lang(configured_lang);
     }
 
-    LANGID configured_language() { return g_configured; }
-    LANGID active_language() { return g_active; }
-
     std::vector<LangEntry> available_languages() {
         std::vector<LangEntry> out;
         if (!g_instance) {

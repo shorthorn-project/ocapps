@@ -15,10 +15,12 @@
 #include "ocapps/core/model.hpp"
 #include "ocapps/core/oca_releases.hpp"
 #include "ocapps/core/repo.hpp"
+#include "ocapps/core/search.hpp"
 #include "ocapps/core/system.hpp"
 #include "ocapps/gui/i18n.hpp"
 #include "ocapps/gui/media.hpp"
 #include "ocapps/gui/settings.hpp"
+#include "ocapps/gui/win32_util.hpp"
 #include "../../resources/resource.h"
 
 namespace ocapps::gui {
@@ -36,6 +38,7 @@ namespace ocapps::gui {
     constexpr UINT WM_APP_TRAY = WM_APP + 4;
     constexpr UINT WM_APP_RESTORE = WM_APP + 5;
     constexpr UINT WM_APP_MEDIA_READY = WM_APP + 6;
+    constexpr UINT WM_APP_UNINST_DONE = WM_APP + 7;
     constexpr UINT WM_APP_INST_STAGE = WM_APP + 10;
     constexpr UINT WM_APP_INST_LOG = WM_APP + 11;
     constexpr UINT WM_APP_INST_DONE = WM_APP + 12;
@@ -45,6 +48,7 @@ namespace ocapps::gui {
 
     constexpr UINT_PTR kTimerStartupCheck = 1;
     constexpr UINT_PTR kTimerPeriodicCheck = 2;
+    constexpr UINT_PTR kTimerSearchDebounce = 3;
 
     struct SyncDonePayload {
         std::vector<model::Repository> repos;
@@ -58,6 +62,12 @@ namespace ocapps::gui {
         oca_releases::FetchResult canary;
         bool cancelled = false;
         bool silent_check = false;
+    };
+
+    struct UninstallDonePayload {
+        std::string display_name;
+        installer::ActionResult result;
+        bool show_ok_box = false;
     };
 
     struct CatalogRow {
@@ -86,6 +96,7 @@ namespace ocapps::gui {
 
     struct AppState {
         HINSTANCE hinst = nullptr;
+        HANDLE single_instance_mutex = nullptr;
         HWND main_hwnd = nullptr;
         HWND tab_hwnd = nullptr;
         HWND status_hwnd = nullptr;
@@ -105,6 +116,8 @@ namespace ocapps::gui {
         system::SystemInfo sys;
         std::vector<model::Source> sources;
         std::vector<model::Repository> repos;
+        std::vector<search::SearchItem> search_idx;
+        bool search_idx_dirty = true;
         db::StateDB state_db;
         bool elevated = true;
         bool force_exit = false;
@@ -122,6 +135,9 @@ namespace ocapps::gui {
         std::vector<oca_releases::Release> oca_stable;
         std::vector<oca_releases::Release> oca_canary;
         std::string oca_last_error;
+
+        std::atomic<bool> uninstalling{false};
+        std::thread uninstall_thread;
 
         bool populating_catalog = false;
         bool dragging_splitter = false;
@@ -145,20 +161,23 @@ namespace ocapps::gui {
         explicit AppState(model::AppConfig cfg) : ctx(std::move(cfg)), state_db(ctx.db_path) {}
     };
 
-    void apply_font(HWND hwnd, HFONT font);
-    void enable_tab_theme(HWND page);
+    using win32::apply_font;
+    using win32::enable_tab_theme;
+    using win32::format_bytes;
+    using win32::get_window_text;
+
     bool is_process_elevated();
     bool needs_vista_uac(const AppState& st);
     void set_button_shield(HWND btn, bool show);
     bool prompt_relaunch_elevated(AppState& st);
-    std::wstring format_bytes(uint64_t bytes);
-    std::wstring get_window_text(HWND hwnd);
     void set_lv_column(HWND lv, int idx, const std::wstring& text, int width);
     void update_status_bar(AppState& st);
     void switch_to_tab(AppState& st, int idx);
     void start_repo_sync(AppState& st, bool force_update, bool silent_check = false);
     void start_oca_fetch(AppState& st, bool force_refresh, bool silent_check = false);
-    void refresh_all_tabs(AppState& st);
+    void run_uninstall_flow(AppState& st, const std::string& pkg_id, const std::string& display_name,
+                            const std::string& version, bool show_ok_box = false);
+    void refresh_all_tabs(AppState& st, bool invalidate_icons = true);
     void retranslate_all(AppState& st);
     void sync_menu_checks(AppState& st);
     void update_periodic_timer(AppState& st);
@@ -169,6 +188,8 @@ namespace ocapps::gui {
     void catalog_layout_split(AppState& st, int w, int h);
     void catalog_retranslate(AppState& st);
     void catalog_refresh(AppState& st);
+    void catalog_on_search_timer(AppState& st);
+    void catalog_clear_icon_refs(AppState& st);
     bool catalog_on_command(AppState& st, WORD id, WORD code, HWND ctrl);
     bool catalog_on_notify(AppState& st, NMHDR* hdr, LRESULT& out);
     void catalog_on_context_menu(AppState& st, HWND target, int x, int y);
@@ -180,13 +201,14 @@ namespace ocapps::gui {
 
     HWND tile_view_create(AppState& st, HWND parent, UINT id);
     void tile_view_refresh(AppState& st);
-    void tile_view_set_selected(AppState& st, int idx);
+    void tile_view_retranslate(AppState& st);
 
     HWND details_view_create(AppState& st, HWND parent);
     void details_view_layout(AppState& st, int w, int h);
     void details_view_retranslate(AppState& st);
     void details_view_show(AppState& st, const CatalogRow& row);
     void details_view_on_media_ready(AppState& st, const std::string& source);
+    void details_view_clear_icon_refs(AppState& st);
     bool details_view_handle_escape(AppState& st);
 
     void installed_create(AppState& st, HWND parent);

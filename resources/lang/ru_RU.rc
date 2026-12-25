@@ -29,7 +29,6 @@ BEGIN
     IDS_MENU_HELP_SYSINFO       "&Сведения о системе"
     IDS_MENU_HELP_ABOUT         "&О программе..."
     IDS_CTX_COPY_URL            "Копировать URL загрузки"
-    IDS_CTX_OPEN_DIR            "Открыть папку установки"
 
     IDS_TAB_CATALOG             "Каталог"
     IDS_TAB_INSTALLED           "Установленные"

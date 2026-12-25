@@ -1,5 +1,6 @@
 #include "ocapps/core/db.hpp"
 
+#include <stdexcept>
 #include "ocapps/core/parser.hpp"
 
 namespace ocapps::db {
@@ -9,7 +10,9 @@ namespace ocapps::db {
     void StateDB::load() {
         cache_.clear();
         last_error_.clear();
-        if (!std::filesystem::exists(db_path_)) {
+        load_failed_ = false;
+        std::error_code ec;
+        if (!std::filesystem::exists(db_path_, ec)) {
             return;
         }
         try {
@@ -19,10 +22,16 @@ namespace ocapps::db {
         } catch (const std::exception& e) {
             cache_.clear();
             last_error_ = e.what();
+            load_failed_ = true;
+            const std::filesystem::path bak = db_path_.string() + ".corrupt.bak";
+            std::filesystem::copy_file(db_path_, bak, std::filesystem::copy_options::overwrite_existing, ec);
         }
     }
 
     void StateDB::save() const {
+        if (load_failed_) {
+            throw std::runtime_error("Refusing to overwrite unreadable state DB: " + last_error_);
+        }
         std::vector<model::InstalledApp> apps;
         apps.reserve(cache_.size());
         for (const auto& [id, app] : cache_) {

@@ -30,10 +30,19 @@ namespace ocapps::net {
         std::string error;
     };
 
+    struct ProbeResult {
+        bool ok = false;
+        bool cancelled = false;
+        long http_code = 0;
+        int64_t content_length = -1;
+        std::string error;
+    };
+
     DownloadResult download_file(std::string_view url, const std::filesystem::path& dest,
                                  const DownloadOptions& opts = {});
 
-    std::string sha256_bytes(std::string_view data);
+    ProbeResult probe_url(std::string_view url, const DownloadOptions& opts = {});
+
     std::string sha256_file(const std::filesystem::path& path);
 
 } // namespace ocapps::net

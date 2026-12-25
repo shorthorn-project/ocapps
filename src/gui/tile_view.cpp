@@ -21,6 +21,34 @@ namespace ocapps::gui {
             int cols = 1;
             int tile_w = kMinTileW;
             int content_h = 0;
+            HPEN pen_border = nullptr;
+            HPEN pen_sel = nullptr;
+            HBRUSH br_tile = nullptr;
+            HBRUSH br_sel = nullptr;
+            std::wstring lbl_incompat;
+            std::wstring lbl_update;
+            std::wstring lbl_installed;
+            std::wstring lbl_ready;
+
+            void init_gdi() {
+                pen_border = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DSHADOW));
+                pen_sel = CreatePen(PS_SOLID, 2, GetSysColor(COLOR_HIGHLIGHT));
+                br_tile = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
+                br_sel = CreateSolidBrush(RGB(232, 242, 254));
+                refresh_labels();
+            }
+            void refresh_labels() {
+                lbl_incompat = i18n::tr(IDS_STATUS_INCOMPAT);
+                lbl_update = i18n::tr(IDS_STATUS_UPDATE);
+                lbl_installed = i18n::tr(IDS_STATUS_INSTALLED);
+                lbl_ready = i18n::tr(IDS_STATUS_READY_PKG);
+            }
+            ~TileCtrl() {
+                if (br_sel) DeleteObject(br_sel);
+                if (br_tile) DeleteObject(br_tile);
+                if (pen_sel) DeleteObject(pen_sel);
+                if (pen_border) DeleteObject(pen_border);
+            }
         };
 
         void recompute_grid(HWND hwnd, TileCtrl& tc) {
@@ -117,10 +145,6 @@ namespace ocapps::gui {
             if (tc.app) {
                 AppState& st = *tc.app;
                 const int count = static_cast<int>(st.catalog_rows.size());
-                HPEN pen_border = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DSHADOW));
-                HPEN pen_sel = CreatePen(PS_SOLID, 2, GetSysColor(COLOR_HIGHLIGHT));
-                HBRUSH br_tile = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
-                HBRUSH br_sel = CreateSolidBrush(RGB(232, 242, 254));
                 const bool focused = (GetFocus() == hwnd);
 
                 for (int i = 0; i < count; ++i) {
@@ -131,8 +155,8 @@ namespace ocapps::gui {
                     const bool is_sel = (i == st.catalog_focused_row);
                     const bool is_chk = st.selected_keys.count(row.key) != 0;
 
-                    FillRect(mem, &tr, is_sel ? br_sel : br_tile);
-                    HGDIOBJ old_pen = SelectObject(mem, is_sel ? pen_sel : pen_border);
+                    FillRect(mem, &tr, is_sel ? tc.br_sel : tc.br_tile);
+                    HGDIOBJ old_pen = SelectObject(mem, is_sel ? tc.pen_sel : tc.pen_border);
                     HGDIOBJ old_br = SelectObject(mem, GetStockObject(NULL_BRUSH));
                     Rectangle(mem, tr.left, tr.top, tr.right, tr.bottom);
                     SelectObject(mem, old_br);
@@ -167,21 +191,19 @@ namespace ocapps::gui {
                     if (!ver_w.empty()) ver_w += L" ";
                     ver_w += L"[" + arch_w + L"]";
 
-                    std::wstring status_w;
+                    const std::wstring* status_w = &tc.lbl_ready;
                     COLORREF status_col = GetSysColor(COLOR_GRAYTEXT);
                     bool status_bold = false;
                     if (!row.compat.compatible) {
-                        status_w = i18n::tr(IDS_STATUS_INCOMPAT);
+                        status_w = &tc.lbl_incompat;
                         status_col = RGB(180, 24, 24);
                     } else if (row.has_update) {
-                        status_w = i18n::tr(IDS_STATUS_UPDATE);
+                        status_w = &tc.lbl_update;
                         status_col = RGB(0, 70, 180);
                         status_bold = true;
                     } else if (row.installed) {
-                        status_w = i18n::tr(IDS_STATUS_INSTALLED);
+                        status_w = &tc.lbl_installed;
                         status_col = RGB(0, 128, 0);
-                    } else {
-                        status_w = i18n::tr(IDS_STATUS_READY_PKG);
                     }
 
                     RECT r_ver{tx, tr.top + 27, tx + tw / 2 + 12, tr.top + 44};
@@ -191,7 +213,7 @@ namespace ocapps::gui {
                     if (status_bold) SelectObject(mem, st.bold_font);
                     SetTextColor(mem, status_col);
                     RECT r_st{r_ver.right + 4, tr.top + 27, tx + tw, tr.top + 44};
-                    DrawTextW(mem, status_w.c_str(), -1, &r_st, DT_RIGHT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    DrawTextW(mem, status_w->c_str(), -1, &r_st, DT_RIGHT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
                     SelectObject(mem, st.ui_font);
                     SetTextColor(mem, GetSysColor(COLOR_GRAYTEXT));
@@ -207,11 +229,6 @@ namespace ocapps::gui {
                     }
                     SelectObject(mem, old_font);
                 }
-
-                DeleteObject(br_sel);
-                DeleteObject(br_tile);
-                DeleteObject(pen_sel);
-                DeleteObject(pen_border);
             }
 
             BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
@@ -224,6 +241,9 @@ namespace ocapps::gui {
         LRESULT CALLBACK tile_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             auto* tc = reinterpret_cast<TileCtrl*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
             switch (msg) {
+            case WM_GETDLGCODE:
+                return DLGC_WANTARROWS | DLGC_WANTCHARS |
+                    (lParam && reinterpret_cast<const MSG*>(lParam)->wParam == VK_RETURN ? DLGC_WANTMESSAGE : 0);
             case WM_ERASEBKGND:
                 return 1;
             case WM_SIZE:
@@ -365,6 +385,7 @@ namespace ocapps::gui {
         }
         auto* tc = new TileCtrl();
         tc->app = &st;
+        tc->init_gdi();
         HWND hwnd = CreateWindowExW(WS_EX_CLIENTEDGE, kTileViewClass, L"",
                                     WS_CHILD | WS_TABSTOP | WS_VSCROLL, 0, 0, 100, 100, parent,
                                     reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)), st.hinst, nullptr);
@@ -385,11 +406,12 @@ namespace ocapps::gui {
         }
     }
 
-    void tile_view_set_selected(AppState& st, int idx) {
+    void tile_view_retranslate(AppState& st) {
         if (!st.tile_hwnd) return;
         auto* tc = reinterpret_cast<TileCtrl*>(GetWindowLongPtrW(st.tile_hwnd, GWLP_USERDATA));
         if (tc) {
-            ensure_visible(st.tile_hwnd, *tc, idx);
+            tc->refresh_labels();
+            InvalidateRect(st.tile_hwnd, nullptr, FALSE);
         }
     }
 

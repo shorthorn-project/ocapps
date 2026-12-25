@@ -1,9 +1,10 @@
 #include "ocapps/core/utils.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include "ocapps/core/net.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -107,13 +108,10 @@ namespace ocapps::utils {
 #endif
     }
 
-    std::string calculate_sha256(const std::filesystem::path& file_path) { return net::sha256_file(file_path); }
-
     std::string utc_now_iso8601() {
         const std::time_t now = std::time(nullptr);
         std::tm utc{};
 #ifdef _WIN32
-        // gmtime_s requires Vista+
         if (const std::tm* p = std::gmtime(&now)) {
             utc = *p;
         }
@@ -161,6 +159,87 @@ namespace ocapps::utils {
             out.push_back(input[i++]);
         }
         return out;
+#endif
+    }
+
+    std::string lower_copy(std::string_view s) {
+        std::string out;
+        out.reserve(s.size());
+        for (char c : s) {
+            out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        }
+        return out;
+    }
+
+    bool equals_ci(std::string_view a, std::string_view b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i) {
+            if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool is_http_url(std::string_view s) {
+        return (s.size() >= 7 && equals_ci(s.substr(0, 7), "http://")) ||
+            (s.size() >= 8 && equals_ci(s.substr(0, 8), "https://"));
+    }
+
+    bool is_safe_id(std::string_view id) {
+        if (id.empty() || id == "." || id == ".." || id.size() > 128) return false;
+        if (id.front() == ' ' || id.back() == ' ' || id.back() == '.') return false;
+        for (unsigned char c : id) {
+            if (c < 0x20 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
+                c == '>' || c == '|') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    std::optional<std::filesystem::path> safe_join_under(const std::filesystem::path& root, std::string_view rel) {
+        if (rel.empty() || rel.find('\0') != std::string_view::npos) return std::nullopt;
+        if (rel.front() == '/' || rel.front() == '\\') return std::nullopt;
+        if (rel.size() >= 2 && std::isalpha(static_cast<unsigned char>(rel[0])) && rel[1] == ':') return std::nullopt;
+
+        std::filesystem::path out = root;
+        size_t pos = 0;
+        int depth = 0;
+        while (pos < rel.size()) {
+            const size_t sep = rel.find_first_of("/\\", pos);
+            const std::string_view comp =
+                (sep == std::string_view::npos) ? rel.substr(pos) : rel.substr(pos, sep - pos);
+            if (comp == "..") return std::nullopt;
+            if (!comp.empty() && comp != ".") {
+                if (comp.find(':') != std::string_view::npos) return std::nullopt;
+                out /= std::filesystem::path(comp);
+                ++depth;
+            }
+            if (sep == std::string_view::npos) break;
+            pos = sep + 1;
+        }
+        if (depth == 0) return std::nullopt;
+        return out.lexically_normal();
+    }
+
+    bool atomic_replace_file(const std::filesystem::path& src, const std::filesystem::path& dst,
+                             std::string* err_out) {
+#ifdef _WIN32
+        const std::wstring wsrc = src.wstring();
+        const std::wstring wdst = dst.wstring();
+        if (MoveFileExW(wsrc.c_str(), wdst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return true;
+        }
+        const DWORD err = GetLastError();
+        if (err_out) *err_out = "MoveFileExW failed (error " + std::to_string(err) + ")";
+        return false;
+#else
+        std::error_code ec;
+        std::filesystem::rename(src, dst, ec);
+        if (!ec) return true;
+        if (err_out) *err_out = ec.message();
+        return false;
 #endif
     }
 

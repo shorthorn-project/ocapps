@@ -1,7 +1,5 @@
 #include "ocapps/core/oca_releases.hpp"
 
-#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
-#include <miniz.h>
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -9,6 +7,9 @@
 #include <sstream>
 #include <variant>
 #include "ocapps/core/net.hpp"
+#include "ocapps/core/parser.hpp"
+#include "ocapps/core/pe.hpp"
+#include "ocapps/core/utils.hpp"
 
 namespace ocapps::oca_releases {
 
@@ -249,33 +250,12 @@ namespace ocapps::oca_releases {
             }
         };
 
-        std::string lower_copy(std::string_view s) {
-            std::string out(s);
-            for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            return out;
-        }
-
         std::string read_text_file(const fs::path& p) {
             std::ifstream in(p, std::ios::binary);
             if (!in) return {};
             std::ostringstream ss;
             ss << in.rdbuf();
             return ss.str();
-        }
-
-        void write_text_file(const fs::path& p, std::string_view content) {
-            std::error_code ec;
-            if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
-            std::ofstream out(p, std::ios::binary | std::ios::trunc);
-            if (out) out.write(content.data(), static_cast<std::streamsize>(content.size()));
-        }
-
-        bool is_safe_rel_path(const fs::path& rel) {
-            if (rel.is_absolute()) return false;
-            for (const auto& part : rel) {
-                if (part == "..") return false;
-            }
-            return true;
         }
 
     } // namespace
@@ -321,7 +301,6 @@ namespace ocapps::oca_releases {
             }
             rel.html_url = item.get_str("html_url");
             rel.body_markdown = item.get_str("body");
-            if (const auto* pre = item.get("prerelease")) rel.prerelease = pre->as_bool();
 
             if (const auto* assets_v = item.get("assets")) {
                 if (const auto* assets_arr = assets_v->as_arr()) {
@@ -330,7 +309,7 @@ namespace ocapps::oca_releases {
                         a.name = av.get_str("name");
                         a.download_url = av.get_str("browser_download_url");
                         if (const auto* sz = av.get("size")) a.size = sz->as_u64();
-                        const std::string low_name = lower_copy(a.name);
+                        const std::string low_name = utils::lower_copy(a.name);
                         const bool is_pkg = low_name.ends_with(".zip") || low_name.ends_with(".exe");
                         if (is_pkg && !a.name.empty() && !a.download_url.empty()) {
                             rel.assets.push_back(std::move(a));
@@ -355,18 +334,11 @@ namespace ocapps::oca_releases {
         std::error_code ec;
         const bool has_cache = fs::exists(json_path, ec);
 
-        if (opts.cache_only) {
+        if (opts.cache_only || (!opts.force_refresh && has_cache)) {
             if (has_cache) {
                 res.releases = parse_releases_json(read_text_file(json_path), channel);
                 res.ok = !res.releases.empty();
-                res.from_cache = true;
             }
-            return res;
-        }
-        if (!opts.force_refresh && has_cache) {
-            res.releases = parse_releases_json(read_text_file(json_path), channel);
-            res.ok = !res.releases.empty();
-            res.from_cache = true;
             return res;
         }
 
@@ -383,37 +355,55 @@ namespace ocapps::oca_releases {
             }
         }
 
-        const auto dl_res = net::download_file(channel_api_url(channel), json_path, dl);
+        const fs::path staged_json = oca_dir / (base + ".json.staged");
+        const auto dl_res = net::download_file(channel_api_url(channel), staged_json, dl);
         if (dl_res.cancelled) {
+            fs::remove(staged_json, ec);
             res.cancelled = true;
             res.error = "Cancelled";
             return res;
         }
         if (dl_res.not_modified && has_cache) {
+            fs::remove(staged_json, ec);
             res.releases = parse_releases_json(read_text_file(json_path), channel);
             res.ok = true;
-            res.from_cache = true;
             res.not_modified = true;
             return res;
         }
         if (!dl_res.ok) {
+            fs::remove(staged_json, ec);
             res.error = dl_res.error;
             if (has_cache) {
                 res.releases = parse_releases_json(read_text_file(json_path), channel);
-                res.from_cache = true;
                 res.ok = !res.releases.empty();
             }
             return res;
         }
-        if (!dl_res.etag.empty()) {
-            write_text_file(etag_path, dl_res.etag);
+
+        auto parsed = parse_releases_json(read_text_file(staged_json), channel);
+        if (parsed.empty()) {
+            fs::remove(staged_json, ec);
+            res.error = "Failed to parse GitHub releases JSON";
+            if (has_cache) {
+                res.releases = parse_releases_json(read_text_file(json_path), channel);
+                res.ok = !res.releases.empty();
+            }
+            return res;
         }
 
-        res.releases = parse_releases_json(read_text_file(json_path), channel);
-        res.ok = !res.releases.empty();
-        if (!res.ok) {
-            res.error = "Failed to parse GitHub releases JSON";
+        if (utils::atomic_replace_file(staged_json, json_path)) {
+            if (!dl_res.etag.empty()) {
+                try {
+                    parser::write_file_atomic(etag_path, dl_res.etag);
+                } catch (...) {
+                }
+            }
+        } else {
+            fs::remove(staged_json, ec);
         }
+
+        res.releases = std::move(parsed);
+        res.ok = true;
         return res;
     }
 
@@ -422,7 +412,7 @@ namespace ocapps::oca_releases {
         if (!sys.oca_installed || sys.oca_version.empty()) {
             return fallback;
         }
-        const std::string low = lower_copy(sys.oca_version);
+        const std::string low = utils::lower_copy(sys.oca_version);
         if (low.find("canary") != std::string::npos || low.find("beta") != std::string::npos) {
             return Channel::Canary;
         }
@@ -440,7 +430,7 @@ namespace ocapps::oca_releases {
     }
 
     AssetAdvice evaluate_asset(const Asset& asset, const system::SystemInfo& sys) {
-        const std::string n = lower_copy(asset.name);
+        const std::string n = utils::lower_copy(asset.name);
         const bool is_x64 = n.find("x64") != std::string::npos || n.find("amd64") != std::string::npos;
         const bool is_avx = n.find("avx") != std::string::npos;
         const bool is_pae = n.find("pae") != std::string::npos;
@@ -489,13 +479,16 @@ namespace ocapps::oca_releases {
         if (rel.assets.empty()) return -1;
         auto find_pred = [&](auto pred) -> int {
             for (size_t i = 0; i < rel.assets.size(); ++i) {
-                if (pred(lower_copy(rel.assets[i].name))) return static_cast<int>(i);
+                if (pred(utils::lower_copy(rel.assets[i].name))) return static_cast<int>(i);
             }
             return -1;
         };
 
         if (sys.os_arch == model::Arch::X64) {
-            if (int idx = find_pred([](const std::string& n) { return n.find("x64") != std::string::npos; }); idx >= 0) {
+            if (int idx = find_pred([](const std::string& n) {
+                    return n.find("x64") != std::string::npos || n.find("amd64") != std::string::npos;
+                });
+                idx >= 0) {
                 return idx;
             }
             return 0;
@@ -532,35 +525,15 @@ namespace ocapps::oca_releases {
     bool extract_oca_pack(const fs::path& zip_path, const fs::path& out_dir, fs::path& installer_exe_out,
                           std::string& err_out) {
         installer_exe_out.clear();
-        mz_zip_archive zip{};
-        if (!mz_zip_reader_init_file(&zip, zip_path.string().c_str(), 0)) {
-            err_out = "Failed to open ZIP archive: " + zip_path.string();
+        std::vector<fs::path> extracted;
+        if (!pe::extract_zip(zip_path, out_dir, &extracted, &err_out)) {
             return false;
         }
 
-        std::error_code ec;
-        fs::create_directories(out_dir, ec);
-        const mz_uint count = mz_zip_reader_get_num_files(&zip);
         fs::path fallback_exe;
-
-        for (mz_uint i = 0; i < count; ++i) {
-            mz_zip_archive_file_stat st{};
-            if (!mz_zip_reader_file_stat(&zip, i, &st)) continue;
-            const fs::path rel(st.m_filename);
-            if (!is_safe_rel_path(rel)) continue;
-            const fs::path dst = out_dir / rel;
-            if (mz_zip_reader_is_file_a_directory(&zip, i)) {
-                fs::create_directories(dst, ec);
-                continue;
-            }
-            if (dst.has_parent_path()) fs::create_directories(dst.parent_path(), ec);
-            if (!mz_zip_reader_extract_to_file(&zip, i, dst.string().c_str(), 0)) {
-                mz_zip_reader_end(&zip);
-                err_out = "Failed to extract: " + std::string(st.m_filename);
-                return false;
-            }
-            const std::string fn = lower_copy(dst.filename().string());
-            if (fn.size() > 4 && fn.substr(fn.size() - 4) == ".exe") {
+        for (const auto& dst : extracted) {
+            const std::string fn = utils::lower_copy(dst.filename().string());
+            if (fn.size() > 4 && fn.ends_with(".exe")) {
                 if (fn.find("one-core-api") != std::string::npos || fn.find("setup") != std::string::npos ||
                     fn.find("pack") != std::string::npos) {
                     installer_exe_out = dst;
@@ -569,7 +542,6 @@ namespace ocapps::oca_releases {
                 }
             }
         }
-        mz_zip_reader_end(&zip);
 
         if (installer_exe_out.empty()) installer_exe_out = fallback_exe;
         if (installer_exe_out.empty()) {

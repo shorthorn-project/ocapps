@@ -29,7 +29,6 @@ BEGIN
     IDS_MENU_HELP_SYSINFO       "&System Info"
     IDS_MENU_HELP_ABOUT         "&About ocapps..."
     IDS_CTX_COPY_URL            "Copy Download URL"
-    IDS_CTX_OPEN_DIR            "Open Install Folder"
 
     IDS_TAB_CATALOG             "Catalog"
     IDS_TAB_INSTALLED           "Installed"

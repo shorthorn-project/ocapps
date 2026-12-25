@@ -2,6 +2,7 @@
 #include "ocapps/gui/app.hpp"
 #include "internal.hpp"
 
+#include <ole2.h>
 #include <shellapi.h>
 #include <algorithm>
 #include <cstdio>
@@ -14,7 +15,6 @@ namespace ocapps::gui {
         constexpr const wchar_t* kMainClass = L"OCAppsMainWindow";
         constexpr const wchar_t* kPageClass = L"OCAppsTabPage";
         constexpr const wchar_t* kSingleInstanceMutex = L"Local\\OCAppsSingleInstance";
-        constexpr DWORD kEtdtEnableTab = 0x00000006u;
         constexpr UINT kBcmSetShield = 0x160Cu;
         UINT g_taskbar_created_msg = 0;
 
@@ -76,26 +76,6 @@ namespace ocapps::gui {
             return list;
         }
 
-        bool is_app_themed() {
-            HMODULE uxt = LoadLibraryW(L"uxtheme.dll");
-            if (!uxt) return false;
-            using IsAppThemed_t = BOOL(WINAPI*)();
-            auto fn = reinterpret_cast<IsAppThemed_t>(reinterpret_cast<void*>(GetProcAddress(uxt, "IsAppThemed")));
-            const bool themed = fn ? (fn() != FALSE) : false;
-            FreeLibrary(uxt);
-            return themed;
-        }
-
-        COLORREF page_bg_color() {
-            static const bool themed = is_app_themed();
-            return GetSysColor(themed ? COLOR_WINDOW : COLOR_BTNFACE);
-        }
-
-        HBRUSH page_bg_brush() {
-            static const bool themed = is_app_themed();
-            return GetSysColorBrush(themed ? COLOR_WINDOW : COLOR_BTNFACE);
-        }
-
         void layout_main_window(AppState& st) {
             RECT rc{};
             GetClientRect(st.main_hwnd, &rc);
@@ -130,31 +110,6 @@ namespace ocapps::gui {
             repos_layout(st, pw, ph);
             settings_layout(st, pw, ph);
             update_status_bar(st);
-        }
-
-        void exclude_opaque_children(HWND parent, HDC hdc) {
-            for (HWND ch = GetWindow(parent, GW_CHILD); ch; ch = GetWindow(ch, GW_HWNDNEXT)) {
-                if (!IsWindowVisible(ch)) continue;
-                wchar_t cls[32]{};
-                GetClassNameW(ch, cls, 32);
-                const DWORD style = static_cast<DWORD>(GetWindowLongW(ch, GWL_STYLE));
-                if (_wcsicmp(cls, L"Static") == 0) continue;
-                if (_wcsicmp(cls, L"Button") == 0) {
-                    const DWORD btype = style & BS_TYPEMASK;
-                    if (btype == BS_GROUPBOX || btype == BS_AUTOCHECKBOX || btype == BS_CHECKBOX ||
-                        ((btype == BS_AUTORADIOBUTTON || btype == BS_RADIOBUTTON) && !(style & BS_PUSHLIKE))) {
-                        continue;
-                    }
-                }
-                RECT r{};
-                GetWindowRect(ch, &r);
-                MapWindowPoints(nullptr, parent, reinterpret_cast<LPPOINT>(&r), 2);
-                if (_wcsicmp(cls, L"ComboBox") == 0) {
-                    const int bar_h = static_cast<int>(SendMessageW(ch, CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0)) + 6;
-                    r.bottom = r.top + std::max(20, bar_h);
-                }
-                ExcludeClipRect(hdc, r.left, r.top, r.right, r.bottom);
-            }
         }
 
         LRESULT CALLBACK page_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -246,8 +201,8 @@ namespace ocapps::gui {
                 RECT rc{};
                 GetClientRect(hwnd, &rc);
                 const int saved = SaveDC(hdc);
-                exclude_opaque_children(hwnd, hdc);
-                FillRect(hdc, &rc, page_bg_brush());
+                win32::exclude_opaque_children(hwnd, hdc);
+                FillRect(hdc, &rc, win32::page_bg_brush());
                 RestoreDC(hdc, saved);
                 return 1;
             }
@@ -256,11 +211,11 @@ namespace ocapps::gui {
                 HDC hdc = reinterpret_cast<HDC>(wParam);
                 HWND ctl = reinterpret_cast<HWND>(lParam);
                 SetBkMode(hdc, OPAQUE);
-                SetBkColor(hdc, page_bg_color());
+                SetBkColor(hdc, win32::page_bg_color());
                 if (st && ctl) {
                     const int cid = GetDlgCtrlID(ctl);
                     if (cid == IDC_CAT_DET_WARN) {
-                        const int sel = ListView_GetNextItem(GetDlgItem(st->pages[kTabCatalog], IDC_CAT_LIST), -1, LVNI_SELECTED);
+                        const int sel = st->catalog_focused_row;
                         const bool incompat = (sel >= 0 && static_cast<size_t>(sel) < st->catalog_rows.size() &&
                                                !st->catalog_rows[static_cast<size_t>(sel)].compat.compatible);
                         SetTextColor(hdc, incompat ? RGB(180, 24, 24) : GetSysColor(COLOR_GRAYTEXT));
@@ -274,7 +229,7 @@ namespace ocapps::gui {
                         SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT));
                     }
                 }
-                return reinterpret_cast<LRESULT>(page_bg_brush());
+                return reinterpret_cast<LRESULT>(win32::page_bg_brush());
             }
             default:
                 break;
@@ -307,8 +262,8 @@ namespace ocapps::gui {
             switch (msg) {
             case WM_GETMINMAXINFO: {
                 auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
-                mmi->ptMinTrackSize.x = 640;
-                mmi->ptMinTrackSize.y = 480;
+                mmi->ptMinTrackSize.x = 720;
+                mmi->ptMinTrackSize.y = 540;
                 return 0;
             }
             case WM_SIZE:
@@ -377,37 +332,37 @@ namespace ocapps::gui {
                         st->settings.silent = !st->settings.silent;
                         save_settings(st->settings);
                         sync_menu_checks(*st);
-                        refresh_all_tabs(*st);
+                        refresh_all_tabs(*st, false);
                         return 0;
                     case IDM_OPT_NORESTART:
                         st->settings.norestart = !st->settings.norestart;
                         save_settings(st->settings);
                         sync_menu_checks(*st);
-                        refresh_all_tabs(*st);
+                        refresh_all_tabs(*st, false);
                         return 0;
                     case IDM_OPT_FORCE:
                         st->settings.force = !st->settings.force;
                         save_settings(st->settings);
                         sync_menu_checks(*st);
-                        refresh_all_tabs(*st);
+                        refresh_all_tabs(*st, false);
                         return 0;
                     case IDM_OPT_ARCH_AUTO:
                         st->settings.preferred_arch = model::Arch::Any;
                         save_settings(st->settings);
                         sync_menu_checks(*st);
-                        refresh_all_tabs(*st);
+                        refresh_all_tabs(*st, false);
                         return 0;
                     case IDM_OPT_ARCH_X86:
                         st->settings.preferred_arch = model::Arch::X86;
                         save_settings(st->settings);
                         sync_menu_checks(*st);
-                        refresh_all_tabs(*st);
+                        refresh_all_tabs(*st, false);
                         return 0;
                     case IDM_OPT_ARCH_X64:
                         st->settings.preferred_arch = model::Arch::X64;
                         save_settings(st->settings);
                         sync_menu_checks(*st);
-                        refresh_all_tabs(*st);
+                        refresh_all_tabs(*st, false);
                         return 0;
                     case IDM_HELP_SYSINFO:
                         switch_to_tab(*st, kTabSettings);
@@ -436,8 +391,36 @@ namespace ocapps::gui {
                 delete src;
                 return 0;
             }
+            case WM_APP_UNINST_DONE: {
+                auto* payload = reinterpret_cast<UninstallDonePayload*>(lParam);
+                if (st && payload) {
+                    st->uninstalling.store(false);
+                    if (st->uninstall_thread.joinable()) {
+                        st->uninstall_thread.join();
+                    }
+                    if (!payload->result.ok) {
+                        const auto err = i18n::tr_fmt(IDS_UNINSTALL_FAIL,
+                                                      {i18n::utf8_to_wide(payload->display_name),
+                                                       i18n::utf8_to_wide(payload->result.error)});
+                        MessageBoxW(st->main_hwnd, err.c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
+                                    MB_ICONERROR | MB_OK);
+                    } else if (payload->show_ok_box) {
+                        MessageBoxW(st->main_hwnd,
+                                    i18n::tr_fmt(IDS_UNINSTALL_OK, {i18n::utf8_to_wide(payload->display_name)}).c_str(),
+                                    i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONINFORMATION | MB_OK);
+                    }
+                    refresh_all_tabs(*st, true);
+                }
+                delete payload;
+                return 0;
+            }
             case WM_TIMER:
                 if (st) {
+                    if (wParam == kTimerSearchDebounce) {
+                        KillTimer(hwnd, kTimerSearchDebounce);
+                        catalog_on_search_timer(*st);
+                        return 0;
+                    }
                     if (wParam == kTimerStartupCheck) {
                         KillTimer(hwnd, kTimerStartupCheck);
                     }
@@ -466,6 +449,7 @@ namespace ocapps::gui {
                     }
                     if (!payload->cancelled) {
                         st->repos = std::move(payload->repos);
+                        st->search_idx_dirty = true;
                         for (const auto& err : payload->stats.errors) {
                             repos_append_log(*st, L"[!] " + i18n::utf8_to_wide(err));
                         }
@@ -473,13 +457,16 @@ namespace ocapps::gui {
                                                            {std::to_wstring(st->repos.size()),
                                                             std::to_wstring(payload->stats.categories_downloaded),
                                                             std::to_wstring(payload->stats.categories_skipped)}));
-                        refresh_all_tabs(*st);
+                        refresh_all_tabs(*st, true);
                         if (payload->silent_check) {
                             check_and_notify_updates(*st);
                         }
                     }
                     EnableWindow(GetDlgItem(st->pages[kTabCatalog], IDC_CAT_SYNC), TRUE);
                     EnableWindow(GetDlgItem(st->pages[kTabRepos], IDC_REP_SYNC_ALL), TRUE);
+                    EnableWindow(GetDlgItem(st->pages[kTabRepos], IDC_REP_CLEAR_CACHE), TRUE);
+                    EnableWindow(GetDlgItem(st->pages[kTabRepos], IDC_REP_ADD), TRUE);
+                    EnableWindow(GetDlgItem(st->pages[kTabRepos], IDC_REP_REMOVE), TRUE);
                 }
                 delete payload;
                 return 0;
@@ -519,18 +506,15 @@ namespace ocapps::gui {
                     return 0;
                 }
                 if (st) {
+                    save_window_placement(*st);
+                    ShowWindow(hwnd, SW_HIDE);
                     KillTimer(hwnd, kTimerStartupCheck);
                     KillTimer(hwnd, kTimerPeriodicCheck);
+                    KillTimer(hwnd, kTimerSearchDebounce);
                     st->sync_cancel.store(true);
-                    if (st->sync_thread.joinable()) {
-                        st->sync_thread.join();
-                    }
-                    if (st->oca_thread.joinable()) {
-                        st->oca_thread.join();
-                    }
-                    st->media_cache.shutdown();
+                    catalog_clear_icon_refs(*st);
+                    details_view_clear_icon_refs(*st);
                     tray_remove(*st);
-                    save_window_placement(*st);
                 }
                 DestroyWindow(hwnd);
                 return 0;
@@ -544,24 +528,6 @@ namespace ocapps::gui {
         }
 
     } // namespace
-
-    void apply_font(HWND hwnd, HFONT font) {
-        if (hwnd && font) {
-            SendMessageW(hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-        }
-    }
-
-    void enable_tab_theme(HWND page) {
-        HMODULE uxt = LoadLibraryW(L"uxtheme.dll");
-        if (!uxt) return;
-        using EnableThemeDialogTexture_t = HRESULT(WINAPI*)(HWND, DWORD);
-        auto fn = reinterpret_cast<EnableThemeDialogTexture_t>(
-            reinterpret_cast<void*>(GetProcAddress(uxt, "EnableThemeDialogTexture")));
-        if (fn) {
-            fn(page, kEtdtEnableTab);
-        }
-        FreeLibrary(uxt);
-    }
 
     bool is_process_elevated() {
         SID_IDENTIFIER_AUTHORITY nt_auth = SECURITY_NT_AUTHORITY;
@@ -593,6 +559,10 @@ namespace ocapps::gui {
         if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
             return false;
         }
+        if (st.single_instance_mutex) {
+            CloseHandle(st.single_instance_mutex);
+            st.single_instance_mutex = nullptr;
+        }
         SHELLEXECUTEINFOW sei{};
         sei.cbSize = sizeof(sei);
         sei.hwnd = st.main_hwnd;
@@ -600,32 +570,47 @@ namespace ocapps::gui {
         sei.lpFile = exe;
         sei.nShow = SW_SHOWNORMAL;
         if (ShellExecuteExW(&sei)) {
+            st.force_exit = true;
             PostMessageW(st.main_hwnd, WM_CLOSE, 0, 0);
             return true;
         }
+        st.single_instance_mutex = CreateMutexW(nullptr, FALSE, kSingleInstanceMutex);
         return false;
     }
 
-    std::wstring format_bytes(uint64_t bytes) {
-        wchar_t buf[64]{};
-        if (bytes >= 1024ull * 1024ull * 1024ull) {
-            std::swprintf(buf, 64, L"%.2f GB", static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0));
-        } else if (bytes >= 1024ull * 1024ull) {
-            std::swprintf(buf, 64, L"%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
-        } else if (bytes >= 1024ull) {
-            std::swprintf(buf, 64, L"%.0f KB", static_cast<double>(bytes) / 1024.0);
-        } else {
-            std::swprintf(buf, 64, L"%llu B", static_cast<unsigned long long>(bytes));
+    void run_uninstall_flow(AppState& st, const std::string& pkg_id, const std::string& display_name,
+                            const std::string& version, bool show_ok_box) {
+        if (st.uninstalling.load()) return;
+        if (needs_vista_uac(st)) {
+            prompt_relaunch_elevated(st);
+            return;
         }
-        return buf;
-    }
+        const auto msg = i18n::tr_fmt(IDS_CONFIRM_UNINSTALL,
+                                      {i18n::utf8_to_wide(display_name), i18n::utf8_to_wide(version)});
+        if (MessageBoxW(st.main_hwnd, msg.c_str(), i18n::tr(IDS_APP_TITLE).c_str(), MB_YESNO | MB_ICONQUESTION) !=
+            IDYES) {
+            return;
+        }
+        if (st.uninstalling.exchange(true)) return;
+        if (st.uninstall_thread.joinable()) st.uninstall_thread.join();
 
-    std::wstring get_window_text(HWND hwnd) {
-        const int len = GetWindowTextLengthW(hwnd);
-        if (len <= 0) return {};
-        std::wstring out(static_cast<size_t>(len), L'\0');
-        GetWindowTextW(hwnd, out.data(), len + 1);
-        return out;
+        HWND target = st.main_hwnd;
+        const auto db_path = st.ctx.db_path;
+        SendMessageW(st.status_hwnd, SB_SETTEXTW, 0, reinterpret_cast<LPARAM>(i18n::tr(IDS_BTN_UNINSTALL).c_str()));
+
+        st.uninstall_thread = std::thread([target, db_path, pkg_id, display_name, show_ok_box]() {
+            auto* payload = new UninstallDonePayload();
+            payload->display_name = display_name;
+            payload->show_ok_box = show_ok_box;
+            try {
+                db::StateDB worker_db(db_path);
+                payload->result = installer::uninstall_package(pkg_id, worker_db);
+            } catch (const std::exception& e) {
+                payload->result.ok = false;
+                payload->result.error = e.what();
+            }
+            PostMessageW(target, WM_APP_UNINST_DONE, 0, reinterpret_cast<LPARAM>(payload));
+        });
     }
 
     void set_lv_column(HWND lv, int idx, const std::wstring& text, int width) {
@@ -714,6 +699,9 @@ namespace ocapps::gui {
         st.sources = repo::load_sources_config(st.ctx.config_path);
         EnableWindow(GetDlgItem(st.pages[kTabCatalog], IDC_CAT_SYNC), FALSE);
         EnableWindow(GetDlgItem(st.pages[kTabRepos], IDC_REP_SYNC_ALL), FALSE);
+        EnableWindow(GetDlgItem(st.pages[kTabRepos], IDC_REP_CLEAR_CACHE), FALSE);
+        EnableWindow(GetDlgItem(st.pages[kTabRepos], IDC_REP_ADD), FALSE);
+        EnableWindow(GetDlgItem(st.pages[kTabRepos], IDC_REP_REMOVE), FALSE);
         repos_append_log(st, i18n::tr_fmt(IDS_SYNC_RUNNING, {std::to_wstring(st.sources.size())}));
         update_status_bar(st);
 
@@ -829,15 +817,21 @@ namespace ocapps::gui {
         tray_show_balloon(st, i18n::tr(IDS_BALLOON_TITLE), body, show_oca ? kTabOca : kTabInstalled);
     }
 
-    void refresh_all_tabs(AppState& st) {
+    void refresh_all_tabs(AppState& st, bool invalidate_icons) {
         st.state_db.load();
         st.media_cache.set_insecure(st.settings.insecure);
-        st.media_cache.invalidate_pkg_icons();
+        if (invalidate_icons) {
+            catalog_clear_icon_refs(st);
+            details_view_clear_icon_refs(st);
+            st.media_cache.invalidate_pkg_icons();
+        }
         catalog_refresh(st);
         installed_refresh(st);
         oca_refresh(st);
         repos_refresh(st);
-        settings_refresh(st);
+        if (st.active_tab == kTabSettings) {
+            settings_refresh(st);
+        }
         update_status_bar(st);
     }
 
@@ -896,6 +890,7 @@ namespace ocapps::gui {
         }
 
         g_taskbar_created_msg = RegisterWindowMessageW(L"TaskbarCreated");
+        const HRESULT ole_hr = OleInitialize(nullptr);
 
         INITCOMMONCONTROLSEX icc{};
         icc.dwSize = sizeof(icc);
@@ -903,6 +898,7 @@ namespace ocapps::gui {
         InitCommonControlsEx(&icc);
 
         AppState st(ctx);
+        st.single_instance_mutex = mutex;
         st.hinst = instance ? instance : GetModuleHandleW(nullptr);
         st.settings = load_settings();
         if (args.arch != model::Arch::Any) st.settings.preferred_arch = args.arch;
@@ -956,12 +952,25 @@ namespace ocapps::gui {
         pc.lpszClassName = kPageClass;
         RegisterClassExW(&pc);
 
+        int init_x = st.settings.win_x;
+        int init_y = st.settings.win_y;
+        int init_w = std::max(720, st.settings.win_w);
+        int init_h = std::max(540, st.settings.win_h);
+        if (init_x != CW_USEDEFAULT && init_y != CW_USEDEFAULT) {
+            RECT wr{init_x, init_y, init_x + init_w, init_y + init_h};
+            if (!MonitorFromRect(&wr, MONITOR_DEFAULTTONULL)) {
+                init_x = CW_USEDEFAULT;
+                init_y = CW_USEDEFAULT;
+            }
+        }
+
         st.main_hwnd = CreateWindowExW(
             0, kMainClass, i18n::tr(IDS_APP_TITLE).c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-            st.settings.win_x, st.settings.win_y, st.settings.win_w, st.settings.win_h, nullptr, build_main_menu(),
+            init_x, init_y, init_w, init_h, nullptr, build_main_menu(),
             st.hinst, nullptr);
         if (!st.main_hwnd) {
-            if (mutex) CloseHandle(mutex);
+            if (st.single_instance_mutex) CloseHandle(st.single_instance_mutex);
+            if (SUCCEEDED(ole_hr)) OleUninitialize();
             return 1;
         }
         SetWindowLongPtrW(st.main_hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&st));
@@ -1056,6 +1065,16 @@ namespace ocapps::gui {
             DispatchMessageW(&msg);
         }
 
+        st.sync_cancel.store(true);
+        if (st.sync_thread.joinable()) st.sync_thread.join();
+        if (st.oca_thread.joinable()) st.oca_thread.join();
+        if (st.uninstall_thread.joinable()) st.uninstall_thread.join();
+        if (st.main_hwnd && IsWindow(st.main_hwnd)) {
+            catalog_clear_icon_refs(st);
+            details_view_clear_icon_refs(st);
+            tray_remove(st);
+            DestroyWindow(st.main_hwnd);
+        }
         st.media_cache.shutdown();
         if (hAccel) DestroyAcceleratorTable(hAccel);
         if (st.pkg_icons_sm) ImageList_Destroy(st.pkg_icons_sm);
@@ -1064,7 +1083,8 @@ namespace ocapps::gui {
         if (st.bold_font && st.bold_font != st.ui_font) DeleteObject(st.bold_font);
         if (st.ui_font && st.ui_font != GetStockObject(DEFAULT_GUI_FONT)) DeleteObject(st.ui_font);
         if (app_icon_sm) DestroyIcon(app_icon_sm);
-        if (mutex) CloseHandle(mutex);
+        if (st.single_instance_mutex) CloseHandle(st.single_instance_mutex);
+        if (SUCCEEDED(ole_hr)) OleUninitialize();
         return static_cast<int>(msg.wParam);
     }
 

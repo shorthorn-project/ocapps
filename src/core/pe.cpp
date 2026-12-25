@@ -305,6 +305,7 @@ namespace ocapps::pe {
 
         size_t pos = 0;
         int depth = 0;
+        bool saw_dot = false;
         while (pos < entry_name.size()) {
             size_t sep = entry_name.find_first_of("/\\", pos);
             std::string_view comp =
@@ -312,13 +313,15 @@ namespace ocapps::pe {
             if (comp == "..") {
                 return false;
             }
-            if (!comp.empty() && comp != ".") {
+            if (comp == ".") {
+                saw_dot = true;
+            } else if (!comp.empty()) {
                 ++depth;
             }
             if (sep == std::string_view::npos) break;
             pos = sep + 1;
         }
-        return depth > 0;
+        return depth > 0 || saw_dot;
     }
 
     bool extract_zip(const std::filesystem::path& zip_path, const std::filesystem::path& dest_dir,
@@ -352,10 +355,15 @@ namespace ocapps::pe {
 
             std::string normalized(name);
             std::replace(normalized.begin(), normalized.end(), '\\', '/');
-            const std::filesystem::path out_path = dest_dir / std::filesystem::path(normalized);
+            const std::filesystem::path out_path = (dest_dir / std::filesystem::path(normalized)).lexically_normal();
 
             if (mz_zip_reader_is_file_a_directory(&guard.archive, i)) {
-                std::filesystem::create_directories(out_path, ec);
+                if (out_path != dest_dir.lexically_normal()) {
+                    std::filesystem::create_directories(out_path, ec);
+                }
+                continue;
+            }
+            if (out_path == dest_dir.lexically_normal()) {
                 continue;
             }
 

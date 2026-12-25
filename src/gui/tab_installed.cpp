@@ -97,7 +97,9 @@ namespace ocapps::gui {
             return best;
         }
 
-        void populate_installed(AppState& st) {
+    } // namespace
+
+    void installed_refresh(AppState& st) {
             HWND p = st.pages[1];
             HWND lv = GetDlgItem(p, IDC_INS_LIST);
             const auto all_apps = st.state_db.list();
@@ -205,8 +207,6 @@ namespace ocapps::gui {
             }
         }
 
-    } // namespace
-
     void installed_create(AppState& st, HWND parent) {
         HINSTANCE hi = st.hinst;
         auto mk = [&](const wchar_t* cls, DWORD style, DWORD ex, UINT id) {
@@ -310,8 +310,6 @@ namespace ocapps::gui {
         installed_refresh(st);
     }
 
-    void installed_refresh(AppState& st) { populate_installed(st); }
-
     bool installed_on_command(AppState& st, WORD id, WORD code, HWND) {
         HWND p = st.pages[1];
         HWND lv = GetDlgItem(p, IDC_INS_LIST);
@@ -320,13 +318,13 @@ namespace ocapps::gui {
         switch (id) {
         case IDC_INS_SEARCH:
             if (code == EN_CHANGE) {
-                populate_installed(st);
+                installed_refresh(st);
                 return true;
             }
             return false;
         case IDC_INS_FILTER:
             if (code == CBN_SELCHANGE) {
-                populate_installed(st);
+                installed_refresh(st);
                 return true;
             }
             return false;
@@ -352,28 +350,8 @@ namespace ocapps::gui {
             return true;
         case IDC_INS_UNINSTALL:
             if (sel >= 0 && static_cast<size_t>(sel) < st.installed_rows.size()) {
-                if (needs_vista_uac(st)) {
-                    prompt_relaunch_elevated(st);
-                    return true;
-                }
                 const auto& a = st.installed_rows[static_cast<size_t>(sel)].app;
-                const auto msg =
-                    i18n::tr_fmt(IDS_CONFIRM_UNINSTALL, {i18n::utf8_to_wide(a.id), i18n::utf8_to_wide(a.version)});
-                if (MessageBoxW(st.main_hwnd, msg.c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
-                                MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                    const auto res = installer::uninstall_package(a.id, st.state_db);
-                    if (res.ok) {
-                        MessageBoxW(st.main_hwnd, i18n::tr_fmt(IDS_UNINSTALL_OK, {i18n::utf8_to_wide(a.id)}).c_str(),
-                                    i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONINFORMATION | MB_OK);
-                    } else {
-                        MessageBoxW(
-                            st.main_hwnd,
-                            i18n::tr_fmt(IDS_UNINSTALL_FAIL, {i18n::utf8_to_wide(a.id), i18n::utf8_to_wide(res.error)})
-                                .c_str(),
-                            i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONERROR | MB_OK);
-                    }
-                    refresh_all_tabs(st);
-                }
+                run_uninstall_flow(st, a.id, a.id, a.version, true);
             }
             return true;
         case IDC_INS_UPDATE: {

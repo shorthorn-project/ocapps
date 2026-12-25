@@ -16,8 +16,6 @@ namespace ocapps::gui::i18n {
 
     void init(HINSTANCE instance, LANGID configured_lang);
     void set_language(LANGID configured_lang);
-    LANGID configured_language();
-    LANGID active_language();
 
     std::vector<LangEntry> available_languages();
 
