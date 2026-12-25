@@ -20,7 +20,7 @@ jobs:
     name: Cross-compile Windows i686 (Win2000 SP4 / Pentium II)
     runs-on: ubuntu-latest
     env:
-      WINEPREFIX: ${{ runner.temp }}/wine-prefix
+      WINEPREFIX: /tmp/ocapps-wine-prefix
       WINEDEBUG: -all
     steps:
       - name: Checkout
