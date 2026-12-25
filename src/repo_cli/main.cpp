@@ -34,7 +34,8 @@ namespace {
                   << "  --reboot, --deps \"a >= 1.0,b\", --opt-deps \"c\", --detect-reg, --detect-file\n"
                   << "  --min-oca, --min-cpu, --arch, --installer-spoof, --spoof, --wined3d\n"
                   << "  --layers \"A,B\", --targets \"path1,path2\"\n"
-                  << "  --file <installer_or_zip>    Auto-fill sha256 & type\n"
+                  << "  --file <installer_or_zip>    Auto-fill sha256, type & icon (if unset)\n"
+                  << "  --extract-icon <exe|zip>     Extract PE icon into icons/<pkg_id>.ico\n"
                   << "  --inspect <exe|zip|dir>      Auto-fill arch, min_cpu & suggested deps\n";
     }
 
@@ -277,6 +278,8 @@ namespace {
             bool clear_screenshots = false;
             std::optional<std::vector<model::DepSpec>> deps, optional_deps;
             std::vector<std::string> suggested_deps;
+            fs::path file_path;
+            fs::path extract_icon_path;
             model::Arch inspected_arch = model::Arch::Any;
             pe::InstallerType detected_installer = pe::InstallerType::UNKNOWN;
             bool had_file = false;
@@ -327,6 +330,7 @@ namespace {
                     std::cerr << "Payload file not found: " << payload.string() << "\n";
                     return 1;
                 }
+                patch.file_path = payload;
                 patch.sha256 = net::sha256_file(payload);
                 patch.had_file = true;
                 const auto detected = pe::detect(payload);
@@ -335,6 +339,12 @@ namespace {
                 else if (detected == pe::InstallerType::MSI) patch.type = model::PackageType::Msi;
                 else if (detected != pe::InstallerType::UNKNOWN) {
                     patch.type = model::PackageType::Exe;
+                }
+            } else if (flag == "--extract-icon") {
+                patch.extract_icon_path = next();
+                if (!fs::exists(patch.extract_icon_path)) {
+                    std::cerr << "Icon source file not found: " << patch.extract_icon_path.string() << "\n";
+                    return 1;
                 }
             } else if (flag == "--inspect") {
                 const fs::path inspect_target = next();
@@ -372,6 +382,16 @@ namespace {
         if (patch.version) target->version = *patch.version;
         if (patch.description) target->description = *patch.description;
         if (patch.icon) target->icon = *patch.icon;
+        if (!patch.extract_icon_path.empty() || (!patch.icon && target->icon.empty() && !patch.file_path.empty())) {
+            const fs::path& src_bin = !patch.extract_icon_path.empty() ? patch.extract_icon_path : patch.file_path;
+            const fs::path out_ico = dir / "icons" / (pkg_id + ".ico");
+            if (pe::extract_pe_icon(src_bin, out_ico)) {
+                target->icon = "icons/" + pkg_id + ".ico";
+                std::cout << "Extracted icon -> " << target->icon << "\n";
+            } else if (!patch.extract_icon_path.empty()) {
+                std::cerr << "Warning: no icon resource found in " << src_bin.string() << "\n";
+            }
+        }
         if (patch.clear_screenshots) target->screenshots.clear();
         for (const auto& ss : patch.screenshots_add) {
             if (std::find(target->screenshots.begin(), target->screenshots.end(), ss) == target->screenshots.end()) {
