@@ -193,11 +193,16 @@ namespace ocapps::repo_gui {
         bool has_icon = false;
     };
 
+    struct OcaVersionEntry {
+        std::string version;
+        bool is_canary = false;
+    };
+
     struct OcaLatestMsg {
         bool ok = false;
         bool select_latest = false;
         std::string latest_stable;
-        std::vector<std::string> versions;
+        std::vector<OcaVersionEntry> versions;
     };
 
     struct InspectResultMsg {
@@ -279,7 +284,7 @@ namespace ocapps::repo_gui {
         std::atomic<bool> oca_latest_running{false};
         std::atomic<bool> oca_latest_cancel{false};
         std::thread oca_latest_thread;
-        std::vector<std::string> oca_versions;
+        std::vector<OcaVersionEntry> oca_versions;
 
         std::filesystem::path insp_path;
         InspectResultMsg insp_last;

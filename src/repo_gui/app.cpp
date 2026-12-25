@@ -370,6 +370,45 @@ namespace ocapps::repo_gui {
                     return 0;
                 }
             }
+            if (msg == WM_MEASUREITEM && hwnd == app->page_packages) {
+                auto* mis = reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+                if (mis && mis->CtlID == IDC_DEP_CMB_MIN_OCA) {
+                    mis->itemHeight = 18;
+                    return TRUE;
+                }
+            }
+            if (msg == WM_DRAWITEM && hwnd == app->page_packages) {
+                auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+                if (dis && dis->CtlID == IDC_DEP_CMB_MIN_OCA) {
+                    const bool selected = (dis->itemState & ODS_SELECTED) != 0;
+                    const COLORREF bg = GetSysColor(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW);
+                    HBRUSH br = CreateSolidBrush(bg);
+                    FillRect(dis->hDC, &dis->rcItem, br);
+                    DeleteObject(br);
+                    if (static_cast<int>(dis->itemID) >= 0) {
+                        wchar_t text[256]{};
+                        SendMessageW(dis->hwndItem, CB_GETLBTEXT, dis->itemID, reinterpret_cast<LPARAM>(text));
+                        const LRESULT tag = SendMessageW(dis->hwndItem, CB_GETITEMDATA, dis->itemID, 0);
+                        COLORREF fg = GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT);
+                        if (!selected) {
+                            if (tag == 2) fg = RGB(0, 128, 0);
+                            else if (tag == 3) fg = RGB(0, 88, 200);
+                            else if (tag == 1) fg = GetSysColor(COLOR_GRAYTEXT);
+                        }
+                        const int saved = SaveDC(dis->hDC);
+                        SelectObject(dis->hDC, app->font);
+                        SetBkMode(dis->hDC, TRANSPARENT);
+                        SetTextColor(dis->hDC, fg);
+                        RECT trc = dis->rcItem;
+                        trc.left += 4;
+                        trc.right -= 4;
+                        DrawTextW(dis->hDC, text, -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                        RestoreDC(dis->hDC, saved);
+                    }
+                    if (dis->itemState & ODS_FOCUS) DrawFocusRect(dis->hDC, &dis->rcItem);
+                    return TRUE;
+                }
+            }
             if (msg == WM_NOTIFY) {
                 auto* nm = reinterpret_cast<NMHDR*>(lp);
                 if (hwnd == app->page_packages) return handle_packages_notify(*app, nm);

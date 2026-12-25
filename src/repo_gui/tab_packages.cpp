@@ -73,6 +73,15 @@ namespace ocapps::repo_gui {
             return tag;
         }
 
+        std::string strip_oca_channel_suffix(std::string raw) {
+            raw = trim_copy(raw);
+            const size_t sp = raw.rfind(" [");
+            if (sp != std::string::npos && !raw.empty() && raw.back() == ']') {
+                raw = trim_copy(raw.substr(0, sp));
+            }
+            return raw;
+        }
+
         std::filesystem::path oca_cache_dir() {
             wchar_t tmp_dir[MAX_PATH]{};
             GetTempPathW(MAX_PATH, tmp_dir);
@@ -81,20 +90,23 @@ namespace ocapps::repo_gui {
 
         void collect_oca_release_versions(const std::vector<oca_releases::Release>& stable,
                                           const std::vector<oca_releases::Release>& canary,
-                                          std::vector<std::string>& out, std::string& latest_stable) {
+                                          std::vector<OcaVersionEntry>& out, std::string& latest_stable) {
             out.clear();
             latest_stable.clear();
-            auto push_unique = [&](const std::string& v) {
+            auto push_unique = [&](const std::string& v, bool is_canary) {
                 if (v.empty()) return;
-                if (std::find(out.begin(), out.end(), v) == out.end()) out.push_back(v);
+                const bool exists = std::any_of(out.begin(), out.end(), [&](const OcaVersionEntry& e) {
+                    return e.version == v && e.is_canary == is_canary;
+                });
+                if (!exists) out.push_back(OcaVersionEntry{v, is_canary});
             };
             for (const auto& r : stable) {
                 const std::string v = normalize_oca_tag(r.tag);
                 if (latest_stable.empty() && !v.empty()) latest_stable = v;
-                push_unique(v);
+                push_unique(v, false);
             }
             for (const auto& r : canary) {
-                push_unique(normalize_oca_tag(r.tag));
+                push_unique(normalize_oca_tag(r.tag), true);
             }
         }
 
@@ -107,11 +119,14 @@ namespace ocapps::repo_gui {
             const bool prev_sync = app.syncing_ui;
             app.syncing_ui = true;
             SendMessageW(cmb, CB_RESETCONTENT, 0, 0);
-            SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L""));
-            SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"installed"));
-            for (const auto& v : app.oca_versions) {
-                const std::wstring wv = utf8_to_wide(v);
-                SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wv.c_str()));
+            int i0 = static_cast<int>(SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"")));
+            SendMessageW(cmb, CB_SETITEMDATA, i0, 0);
+            int i1 = static_cast<int>(SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"installed")));
+            SendMessageW(cmb, CB_SETITEMDATA, i1, 1);
+            for (const auto& e : app.oca_versions) {
+                const std::wstring label = utf8_to_wide(e.version + (e.is_canary ? " [canary]" : " [stable]"));
+                const int idx = static_cast<int>(SendMessageW(cmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str())));
+                SendMessageW(cmb, CB_SETITEMDATA, idx, e.is_canary ? 3 : 2);
             }
             SetWindowTextW(cmb, cur.c_str());
             app.syncing_ui = prev_sync;
@@ -450,7 +465,7 @@ namespace ocapps::repo_gui {
             app.edit_pkg.name = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_NAME));
             app.edit_pkg.description = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_DESC));
             app.edit_pkg.reboot = (IsDlgButtonChecked(p, IDC_BLD_CHK_REBOOT) == BST_CHECKED);
-            app.edit_pkg.requires_sys.min_oca = trim_copy(get_edit_utf8(p, IDC_DEP_CMB_MIN_OCA));
+            app.edit_pkg.requires_sys.min_oca = strip_oca_channel_suffix(get_edit_utf8(p, IDC_DEP_CMB_MIN_OCA));
             app.edit_pkg.oca.installer_spoof = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_ISPOOF));
             app.edit_pkg.oca.spoof = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_RSPOOF));
             app.edit_pkg.oca.wined3d = (IsDlgButtonChecked(p, IDC_OCA_CHK_WINED3D) == BST_CHECKED);
@@ -763,7 +778,10 @@ namespace ocapps::repo_gui {
         mk(p, hi, f, L"BUTTON", tr(IDS_CHK_REBOOT), WS_TABSTOP | BS_AUTOCHECKBOX, 0, IDC_BLD_CHK_REBOOT);
 
         mk(p, hi, f, L"STATIC", tr(IDS_LBL_MIN_OCA), SS_CENTERIMAGE, 0, IDC_DEP_LBL_MIN_OCA);
-        mk(p, hi, f, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL, 0, IDC_DEP_CMB_MIN_OCA);
+        HWND cmoca = mk(p, hi, f, L"COMBOBOX", L"",
+                        WS_TABSTOP | CBS_DROPDOWN | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL, 0,
+                        IDC_DEP_CMB_MIN_OCA);
+        SendMessageW(cmoca, CB_SETDROPPEDWIDTH, 280, 0);
         mk(p, hi, f, L"BUTTON", tr(IDS_BTN_LATEST), WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_DEP_BTN_LATEST);
         {
             const fs::path cache_dir = oca_cache_dir();
