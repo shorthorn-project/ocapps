@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build p7zip-full wine wine32:i386
+          sudo apt-get install -y --no-install-recommends cmake ninja-build binutils python3 p7zip-full wine wine32:i386
           mkdir -p "$WINEPREFIX"
           wineboot --init
           wine cmd /c ver
@@ -40,12 +40,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: mingw
-          key: mingw-lite-linux-${{ hashFiles('setup_mingw32.sh') }}
+          key: mingw-lite-v2-linux-${{ hashFiles('setup_mingw32.sh') }}
 
       - name: Setup MinGW-lite toolchain
         if: steps.cache-mingw.outputs.cache-hit != 'true'
         run: |
-          tr -d '\r' < setup_mingw32.sh | bash -s -- --confirm
+          tr -d '\r' < setup_mingw32.sh \
+            | sed 's/find temp_extracted -type d -name "bin"/find temp_extracted -maxdepth 2 -type d -name "bin"/' \
+            | bash -s -- --confirm
+          test -d mingw/lib/gcc/i686-w64-mingw32
 
       - name: Configure & Build (ocapps.exe, ocapps-repo.exe)
         run: |
