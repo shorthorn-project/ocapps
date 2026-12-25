@@ -39,15 +39,6 @@ namespace ocapps::oca {
             {"win11", "Windows 11"},
         }};
 
-        std::string lower_copy(std::string_view s) {
-            std::string out;
-            out.reserve(s.size());
-            for (char c : s) {
-                out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-            }
-            return out;
-        }
-
 #ifdef _WIN32
         std::string format_win_err(LONG code) { return "Win32 registry error " + std::to_string(code); }
 
@@ -81,6 +72,19 @@ namespace ocapps::oca {
             return rc == ERROR_SUCCESS;
         }
 
+        void delete_reg_key_view(HKEY root, const std::string& subkey, REGSAM extra) {
+            if (extra == 0) {
+                RegDeleteKeyA(root, subkey.c_str());
+                return;
+            }
+            if (HMODULE adv = GetModuleHandleA("advapi32.dll")) {
+                using RegDeleteKeyExA_t = LSTATUS(WINAPI*)(HKEY, LPCSTR, REGSAM, DWORD);
+                auto fn = reinterpret_cast<RegDeleteKeyExA_t>(
+                    reinterpret_cast<void*>(GetProcAddress(adv, "RegDeleteKeyExA")));
+                if (fn) fn(root, subkey.c_str(), extra, 0);
+            }
+        }
+
         std::string read_reg_str(HKEY hKey, const char* name) {
             DWORD type = 0;
             DWORD size = 0;
@@ -96,15 +100,19 @@ namespace ocapps::oca {
             while (!buf.empty() && buf.back() == '\0') {
                 buf.pop_back();
             }
+            if (type == REG_EXPAND_SZ) {
+                return utils::expand_env_vars(buf);
+            }
             return buf;
         }
 
-        void enum_uninstall_root(std::vector<UninstallEntry>& out, REGSAM extra) {
+        void enum_uninstall_root(HKEY hive, std::vector<UninstallEntry>& out, REGSAM extra) {
             HKEY hRoot = nullptr;
             const char* kPath = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
-            if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, kPath, 0, KEY_READ | extra, &hRoot) != ERROR_SUCCESS) {
+            if (RegOpenKeyExA(hive, kPath, 0, KEY_READ | extra, &hRoot) != ERROR_SUCCESS) {
                 return;
             }
+            const std::string prefix = (hive == HKEY_CURRENT_USER) ? "HKCU\\" : (extra ? "HKLM64\\" : "HKLM32\\");
             char name[256]{};
             DWORD idx = 0;
             for (;;) {
@@ -115,8 +123,7 @@ namespace ocapps::oca {
                 HKEY hSub = nullptr;
                 if (RegOpenKeyExA(hRoot, name, 0, KEY_READ | extra, &hSub) == ERROR_SUCCESS) {
                     UninstallEntry entry;
-                    entry.key_name = name;
-                    entry.display_name = read_reg_str(hSub, "DisplayName");
+                    entry.key_name = prefix + name;
                     entry.install_location = read_reg_str(hSub, "InstallLocation");
                     entry.uninstall_string = read_reg_str(hSub, "QuietUninstallString");
                     if (entry.uninstall_string.empty()) {
@@ -136,7 +143,7 @@ namespace ocapps::oca {
         if (alias_or_raw.empty()) {
             return {};
         }
-        const std::string low = lower_copy(alias_or_raw);
+        const std::string low = utils::lower_copy(alias_or_raw);
         for (const auto& p : kPresets) {
             if (p.alias == low) {
                 return std::string(p.value);
@@ -176,9 +183,10 @@ namespace ocapps::oca {
 #ifdef _WIN32
         const std::string subkey = "SOFTWARE\\OCA\\Settings\\" + sanitize_oca_path(exe_path);
         bool ok = delete_reg_val(HKEY_LOCAL_MACHINE, subkey, "CompatWindowsVersion", 0);
-        RegDeleteKeyA(HKEY_LOCAL_MACHINE, subkey.c_str());
+        delete_reg_key_view(HKEY_LOCAL_MACHINE, subkey, 0);
         if (system::detect_os_arch() == model::Arch::X64) {
             ok = delete_reg_val(HKEY_LOCAL_MACHINE, subkey, "CompatWindowsVersion", KEY_WOW64_64KEY) || ok;
+            delete_reg_key_view(HKEY_LOCAL_MACHINE, subkey, KEY_WOW64_64KEY);
         }
         return ok;
 #else
@@ -197,7 +205,11 @@ namespace ocapps::oca {
         }
 #ifdef _WIN32
         const std::string subkey = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
-        return write_reg_sz(HKEY_LOCAL_MACHINE, subkey, std::string(exe_path), joined, 0, err_out);
+        const bool ok = write_reg_sz(HKEY_LOCAL_MACHINE, subkey, std::string(exe_path), joined, 0, err_out);
+        if (system::detect_os_arch() == model::Arch::X64) {
+            write_reg_sz(HKEY_LOCAL_MACHINE, subkey, std::string(exe_path), joined, KEY_WOW64_64KEY, nullptr);
+        }
+        return ok;
 #else
         if (err_out) *err_out = "AppCompatFlags\\Layers is Windows-only";
         return false;
@@ -210,7 +222,11 @@ namespace ocapps::oca {
         }
 #ifdef _WIN32
         const std::string subkey = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
-        return delete_reg_val(HKEY_LOCAL_MACHINE, subkey, std::string(exe_path), 0);
+        bool ok = delete_reg_val(HKEY_LOCAL_MACHINE, subkey, std::string(exe_path), 0);
+        if (system::detect_os_arch() == model::Arch::X64) {
+            ok = delete_reg_val(HKEY_LOCAL_MACHINE, subkey, std::string(exe_path), KEY_WOW64_64KEY) || ok;
+        }
+        return ok;
 #else
         return false;
 #endif
@@ -232,22 +248,24 @@ namespace ocapps::oca {
         }
         std::filesystem::create_directories(target_dir, ec);
 
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(src_dir, ec)) {
-            if (ec) break;
-            if (!entry.is_regular_file(ec)) continue;
+        for (auto it = std::filesystem::recursive_directory_iterator(
+                 src_dir, std::filesystem::directory_options::skip_permission_denied, ec);
+             !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+            std::error_code item_ec;
+            if (!it->is_regular_file(item_ec) || item_ec) continue;
 
-            const auto rel = std::filesystem::relative(entry.path(), src_dir, ec);
-            if (ec) continue;
+            const auto rel = std::filesystem::relative(it->path(), src_dir, item_ec);
+            if (item_ec) continue;
 
             const std::filesystem::path dst = target_dir / rel;
-            if (std::filesystem::exists(dst, ec)) {
+            if (std::filesystem::exists(dst, item_ec)) {
                 continue;
             }
             if (dst.has_parent_path()) {
-                std::filesystem::create_directories(dst.parent_path(), ec);
+                std::filesystem::create_directories(dst.parent_path(), item_ec);
             }
-            std::filesystem::copy_file(entry.path(), dst, std::filesystem::copy_options::none, ec);
-            if (!ec) {
+            std::filesystem::copy_file(it->path(), dst, std::filesystem::copy_options::none, item_ec);
+            if (!item_ec) {
                 copied.push_back(dst.string());
             }
         }
@@ -264,9 +282,10 @@ namespace ocapps::oca {
     std::vector<UninstallEntry> snapshot_uninstall_keys() {
         std::vector<UninstallEntry> out;
 #ifdef _WIN32
-        enum_uninstall_root(out, 0);
+        enum_uninstall_root(HKEY_LOCAL_MACHINE, out, 0);
+        enum_uninstall_root(HKEY_CURRENT_USER, out, 0);
         if (system::detect_os_arch() == model::Arch::X64) {
-            enum_uninstall_root(out, KEY_WOW64_64KEY);
+            enum_uninstall_root(HKEY_LOCAL_MACHINE, out, KEY_WOW64_64KEY);
         }
 #endif
         return out;

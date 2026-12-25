@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cwctype>
 #include <string>
+#include "ocapps/gui/win32_util.hpp"
 
 namespace ocapps::gui::markdown {
 
@@ -283,7 +284,8 @@ namespace ocapps::gui::markdown {
         tr.chrg = link->chrg;
         tr.lpstrText = url.data();
         SendMessageW(hdr->hwndFrom, EM_GETTEXTRANGE, 0, reinterpret_cast<LPARAM>(&tr));
-        if (!url.empty()) {
+        url.resize(wcslen(url.c_str()));
+        if (win32::is_safe_http_url_w(url)) {
             ShellExecuteW(owner, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
         return true;

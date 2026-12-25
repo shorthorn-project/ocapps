@@ -80,7 +80,6 @@ BEGIN
     IDS_LBL_MIN_OCA             "Мин. версия OCA:"
     IDS_LBL_REQ_DEPS            "Обязательные зависимости:"
     IDS_LBL_OPT_DEPS            "Опциональные зависимости:"
-    IDS_HINT_DEPS_CSV           "Через запятую, например: vcredist >= 14.0, dxweb"
     IDS_LBL_INST_SPOOF          "Спуф установщика:"
     IDS_LBL_RUN_SPOOF           "Спуф приложения:"
     IDS_CHK_WINED3D             "Включить WineD3D"

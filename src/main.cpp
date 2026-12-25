@@ -250,6 +250,7 @@ namespace {
         };
 
         bool reboot_needed = false;
+        bool had_error = false;
         for (size_t i = 0; i < queue.size(); ++i) {
             const auto& pkg = queue[i];
             std::cout << "[" << (i + 1) << "/" << queue.size() << "] Installing " << fmt_item(pkg) << "...\n";
@@ -264,6 +265,7 @@ namespace {
             }
             if (!res.ok) {
                 std::cerr << "  Error: " << res.error << "\n";
+                had_error = true;
                 continue;
             }
             reboot_needed = reboot_needed || res.reboot_required;
@@ -275,7 +277,7 @@ namespace {
         }
         std::cout << "\nFinished. Press Enter to exit...\n";
         std::cin.get();
-        return 0;
+        return had_error ? 1 : 0;
     }
 
 #ifdef _WIN32
@@ -361,6 +363,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         const ocapps::cli::ParsedArgs args =
             ocapps::cli::parse(static_cast<int>(argv_ptrs.size()), argv_ptrs.data());
 
+        if (!args.parse_error.empty()) {
+            ensure_console_attached(false);
+            std::cerr << "Error: " << args.parse_error << "\n";
+            ocapps::cli::print_help();
+            return 1;
+        }
+
         if (args.cmd == ocapps::cli::Command::NONE && !args.tui) {
             return ocapps::gui::run(hInstance, ctx, args, nCmdShow);
         }
@@ -383,6 +392,11 @@ int main(int argc, char* argv[]) {
         fs::current_path(ctx.app_dir, ec);
 
         const ocapps::cli::ParsedArgs args = ocapps::cli::parse(argc, argv);
+        if (!args.parse_error.empty()) {
+            std::cerr << "Error: " << args.parse_error << "\n";
+            ocapps::cli::print_help();
+            return 1;
+        }
         if (args.cmd != ocapps::cli::Command::NONE) {
             return ocapps::cli::execute(args, ctx);
         }

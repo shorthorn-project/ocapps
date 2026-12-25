@@ -3,19 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <vector>
+#include "ocapps/core/utils.hpp"
 
 namespace ocapps::model {
-
-    namespace {
-        std::string lower_copy(std::string_view s) {
-            std::string out;
-            out.reserve(s.size());
-            for (char c : s) {
-                out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-            }
-            return out;
-        }
-    } // namespace
 
     std::string_view arch_to_string(Arch arch) {
         switch (arch) {
@@ -27,7 +17,7 @@ namespace ocapps::model {
     }
 
     Arch parse_arch(std::string_view s) {
-        const std::string low = lower_copy(s);
+        const std::string low = utils::lower_copy(s);
         if (low == "x86" || low == "i386" || low == "i686" || low == "win32") return Arch::X86;
         if (low == "x64" || low == "x86_64" || low == "amd64") return Arch::X64;
         return Arch::Any;
@@ -70,7 +60,7 @@ namespace ocapps::model {
     }
 
     CpuLevel parse_cpu(std::string_view s) {
-        const std::string low = lower_copy(s);
+        const std::string low = utils::lower_copy(s);
         if (low == "i586" || low == "pentium") return CpuLevel::I586;
         if (low == "pentium2" || low == "p2" || low == "i686" || low == "ppro") return CpuLevel::Pentium2;
         if (low == "mmx") return CpuLevel::Mmx;
@@ -96,7 +86,7 @@ namespace ocapps::model {
     }
 
     PackageType parse_package_type(std::string_view s) {
-        const std::string low = lower_copy(s);
+        const std::string low = utils::lower_copy(s);
         if (low == "exe") return PackageType::Exe;
         if (low == "msi") return PackageType::Msi;
         if (low == "zip") return PackageType::Zip;
@@ -179,14 +169,21 @@ namespace ocapps::version {
     } // namespace
 
     int compare(std::string_view a, std::string_view b) {
-        const ParsedVersion pa = parse_ver(a);
-        const ParsedVersion pb = parse_ver(b);
+        ParsedVersion pa = parse_ver(a);
+        ParsedVersion pb = parse_ver(b);
 
-        const size_t n = std::max(pa.main_parts.size(), pb.main_parts.size());
-        for (size_t i = 0; i < n; ++i) {
-            const Segment sa = (i < pa.main_parts.size()) ? pa.main_parts[i] : Segment{true, 0, {}};
-            const Segment sb = (i < pb.main_parts.size()) ? pb.main_parts[i] : Segment{true, 0, {}};
+        auto strip_trailing_zeros = [](std::vector<Segment>& parts) {
+            while (!parts.empty() && parts.back().is_num && parts.back().num == 0) {
+                parts.pop_back();
+            }
+        };
+        strip_trailing_zeros(pa.main_parts);
+        strip_trailing_zeros(pb.main_parts);
 
+        const size_t min_n = std::min(pa.main_parts.size(), pb.main_parts.size());
+        for (size_t i = 0; i < min_n; ++i) {
+            const Segment& sa = pa.main_parts[i];
+            const Segment& sb = pb.main_parts[i];
             if (sa.is_num && sb.is_num) {
                 if (sa.num < sb.num) return -1;
                 if (sa.num > sb.num) return 1;
@@ -194,11 +191,11 @@ namespace ocapps::version {
                 if (sa.text < sb.text) return -1;
                 if (sa.text > sb.text) return 1;
             } else {
-                if (sa.is_num) {
-                    return (sa.num == 0 && i >= pa.main_parts.size()) ? -1 : 1;
-                }
-                return (sb.num == 0 && i >= pb.main_parts.size()) ? 1 : -1;
+                return sa.is_num ? 1 : -1;
             }
+        }
+        if (pa.main_parts.size() != pb.main_parts.size()) {
+            return (pa.main_parts.size() < pb.main_parts.size()) ? -1 : 1;
         }
 
         if (pa.prerelease.empty() && pb.prerelease.empty()) return 0;

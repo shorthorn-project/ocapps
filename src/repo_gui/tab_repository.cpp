@@ -35,6 +35,7 @@ namespace ocapps::repo_gui {
         }
 
         struct VerifyRowUpdate {
+            uint64_t gen = 0;
             size_t row_idx = 0;
             bool ok = false;
             long http_code = 0;
@@ -223,11 +224,12 @@ namespace ocapps::repo_gui {
             std::wstring count = (i < app.categories.size()) ? std::to_wstring(app.categories[i].packages.size()) : L"0";
             std::wstring sha = utf8_to_wide(ref.sha256.size() > 16 ? ref.sha256.substr(0, 16) + "..." : ref.sha256);
 
-            const fs::path cp = app.repo_dir / ref.file;
+            const auto cp_opt = utils::safe_join_under(app.repo_dir, ref.file);
+            std::error_code ec;
             std::wstring status = L"OK";
-            if (!fs::exists(cp)) {
+            if (!cp_opt || !fs::exists(*cp_opt, ec)) {
                 status = L"Missing";
-            } else if (net::sha256_file(cp) != ref.sha256) {
+            } else if (!utils::equals_ci(net::sha256_file(*cp_opt), ref.sha256)) {
                 status = L"Dirty";
             }
 
@@ -346,13 +348,14 @@ namespace ocapps::repo_gui {
         app.verify_broken_count = 0;
         app.verify_cancel.store(false);
         app.verify_running.store(true);
+        const uint64_t gen = ++app.verify_gen;
         SetDlgItemTextW(p, IDC_REPO_BTN_VERIFY, tr(IDS_BTN_CANCEL).c_str());
         SendDlgItemMessageW(p, IDC_REPO_PROG_VERIFY, PBM_SETRANGE32, 0, static_cast<LPARAM>(app.verify_rows.size()));
         SendDlgItemMessageW(p, IDC_REPO_PROG_VERIFY, PBM_SETPOS, 0, 0);
 
         auto rows_copy = app.verify_rows;
         HWND main_hwnd = app.hwnd;
-        app.verify_thread = std::thread([main_hwnd, rows_copy, &app]() {
+        app.verify_thread = std::thread([main_hwnd, rows_copy, gen, &app]() {
             for (size_t i = 0; i < rows_copy.size(); ++i) {
                 if (app.verify_cancel.load()) break;
                 net::DownloadOptions opts;
@@ -361,6 +364,7 @@ namespace ocapps::repo_gui {
                 const auto pr = net::probe_url(rows_copy[i].url, opts);
 
                 auto* upd = new VerifyRowUpdate();
+                upd->gen = gen;
                 upd->row_idx = i;
                 upd->ok = pr.ok;
                 upd->http_code = pr.http_code;
@@ -374,15 +378,15 @@ namespace ocapps::repo_gui {
                 }
                 PostMessageW(main_hwnd, WM_APP_VERIFY_ROW, 0, reinterpret_cast<LPARAM>(upd));
             }
-            app.verify_running.store(false);
-            PostMessageW(main_hwnd, WM_APP_VERIFY_DONE, 0, 0);
+            PostMessageW(main_hwnd, WM_APP_VERIFY_DONE, static_cast<WPARAM>(gen), 0);
         });
     }
 
-    void handle_repository_async(RepoApp& app, UINT msg, WPARAM, LPARAM lp) {
+    void handle_repository_async(RepoApp& app, UINT msg, WPARAM wp, LPARAM lp) {
         HWND p = app.page_repository;
         if (msg == WM_APP_VERIFY_ROW) {
             std::unique_ptr<VerifyRowUpdate> upd(reinterpret_cast<VerifyRowUpdate*>(lp));
+            if (upd->gen != app.verify_gen) return;
             if (upd->row_idx < app.verify_rows.size()) {
                 auto& row = app.verify_rows[upd->row_idx];
                 row.checked = true;
@@ -411,7 +415,9 @@ namespace ocapps::repo_gui {
             return;
         }
         if (msg == WM_APP_VERIFY_DONE) {
+            if (static_cast<uint64_t>(wp) != app.verify_gen) return;
             if (app.verify_thread.joinable()) app.verify_thread.join();
+            app.verify_running.store(false);
             SetDlgItemTextW(p, IDC_REPO_BTN_VERIFY, tr(IDS_BTN_VERIFY_URLS).c_str());
             const std::wstring done = tr_fmt(IDS_SB_VERIFY_DONE, {
                 std::to_wstring(app.verify_done_count),
@@ -471,13 +477,22 @@ namespace ocapps::repo_gui {
             HWND lv = GetDlgItem(p, IDC_REPO_LIST_CATS);
             const int sel = ListView_GetNextItem(lv, -1, LVNI_SELECTED);
             if (sel < 0 || static_cast<size_t>(sel) >= app.categories.size()) return;
+            if (!maybe_confirm_unsaved_pkg(app)) return;
             const std::string cid = app.categories[static_cast<size_t>(sel)].id;
             const std::wstring q = tr_fmt(IDS_MSG_CONFIRM_DEL_CAT, {utf8_to_wide(cid)});
             if (MessageBoxW(app.hwnd, q.c_str(), tr(IDS_APP_TITLE).c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) {
                 return;
             }
-            std::error_code ec;
-            fs::remove(app.repo_dir / app.index.categories[static_cast<size_t>(sel)].file, ec);
+            if (const auto cp_opt = utils::safe_join_under(app.repo_dir, app.index.categories[static_cast<size_t>(sel)].file)) {
+                std::error_code ec;
+                fs::remove(*cp_opt, ec);
+            }
+            if (app.sel_cat_id == cid) {
+                app.sel_cat_id.clear();
+                app.sel_pkg_id.clear();
+                app.has_edit_pkg = false;
+                app.pkg_dirty = false;
+            }
             app.categories.erase(app.categories.begin() + sel);
             app.index.categories.erase(app.index.categories.begin() + sel);
             app.reindex_repo(true);

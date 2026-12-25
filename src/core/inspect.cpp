@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <unordered_set>
+#include "ocapps/core/utils.hpp"
 
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include <miniz.h>
@@ -26,15 +26,6 @@ namespace ocapps::inspect {
                 (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
         }
 
-        std::string lower_copy(std::string_view s) {
-            std::string out;
-            out.reserve(s.size());
-            for (char c : s) {
-                out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-            }
-            return out;
-        }
-
         struct PeSection {
             uint32_t virtual_size = 0;
             uint32_t virtual_addr = 0;
@@ -49,7 +40,6 @@ namespace ocapps::inspect {
             model::Arch arch = model::Arch::Any;
             uint32_t entry_rva = 0;
             uint32_t import_rva = 0;
-            uint32_t import_size = 0;
             std::vector<PeSection> sections;
         };
 
@@ -126,7 +116,8 @@ namespace ocapps::inspect {
             }
 
             std::vector<uint8_t> opt(opt_size);
-            if (src.read_at(static_cast<uint64_t>(pe_off) + 24u, opt.data(), opt_size) < 96) {
+            const size_t got_opt = src.read_at(static_cast<uint64_t>(pe_off) + 24u, opt.data(), opt_size);
+            if (got_opt < 96u) {
                 return pe;
             }
 
@@ -135,13 +126,15 @@ namespace ocapps::inspect {
             if (opt_magic != 0x010Bu && opt_magic != 0x020Bu) {
                 return pe;
             }
+            const size_t dd_off = pe.is_pe32_plus ? 112u : 96u;
+            if (got_opt < dd_off) {
+                return pe;
+            }
             pe.entry_rva = rd32(opt.data() + 16);
 
-            const size_t dd_off = pe.is_pe32_plus ? 112u : 96u;
             const uint32_t num_rvas = pe.is_pe32_plus ? rd32(opt.data() + 108) : rd32(opt.data() + 92);
-            if (num_rvas >= 2 && dd_off + 16u <= opt_size) {
+            if (num_rvas >= 2 && dd_off + 16u <= got_opt) {
                 pe.import_rva = rd32(opt.data() + dd_off + 8u);
-                pe.import_size = rd32(opt.data() + dd_off + 12u);
             }
 
             const uint64_t sec_off = static_cast<uint64_t>(pe_off) + 24u + opt_size;
@@ -213,7 +206,7 @@ namespace ocapps::inspect {
                 if (name_off == UINT64_MAX) {
                     continue;
                 }
-                std::string dll = lower_copy(src.read_cstr(name_off, 128));
+                std::string dll = utils::lower_copy(src.read_cstr(name_off, 128));
                 if (!dll.empty()) {
                     dll_set.insert(dll);
                     map_dll_to_deps(dll, dep_set);
@@ -455,7 +448,7 @@ namespace ocapps::inspect {
         }
 
         bool is_pe_extension(std::string_view name) {
-            const std::string low = lower_copy(name);
+            const std::string low = utils::lower_copy(name);
             return low.ends_with(".exe") || low.ends_with(".dll");
         }
 
@@ -468,9 +461,10 @@ namespace ocapps::inspect {
         return inspect_source(src);
     }
 
-    BinaryReport inspect_pe(const std::filesystem::path& path) {
+    BinaryReport inspect_pe(const std::filesystem::path& path, std::optional<pe::InstallerType> predetected_type) {
+        const pe::InstallerType resolved = predetected_type ? *predetected_type : pe::detect(path);
         BinaryReport report;
-        report.installer_type = pe::detect(path);
+        report.installer_type = resolved;
 
         std::error_code ec;
         const uint64_t fsize = std::filesystem::file_size(path, ec);
@@ -487,7 +481,7 @@ namespace ocapps::inspect {
         src.file_size = fsize;
 
         BinaryReport pe_rep = inspect_source(src);
-        pe_rep.installer_type = report.installer_type;
+        pe_rep.installer_type = resolved;
         return pe_rep;
     }
 
@@ -531,20 +525,23 @@ namespace ocapps::inspect {
 
         if (std::filesystem::is_directory(path, ec)) {
             BinaryReport merged;
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(path, ec)) {
-                if (ec) break;
-                if (!entry.is_regular_file(ec)) continue;
-                if (is_pe_extension(entry.path().filename().string())) {
-                    merge_report(merged, inspect_pe(entry.path()));
+            for (auto it = std::filesystem::recursive_directory_iterator(
+                     path, std::filesystem::directory_options::skip_permission_denied, ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                std::error_code item_ec;
+                if (!it->is_regular_file(item_ec) || item_ec) continue;
+                if (is_pe_extension(it->path().filename().string())) {
+                    merge_report(merged, inspect_pe(it->path()));
                 }
             }
             return merged;
         }
 
-        if (pe::detect(path) == pe::InstallerType::ZIP) {
+        const pe::InstallerType inst_type = pe::detect(path);
+        if (inst_type == pe::InstallerType::ZIP) {
             return inspect_zip(path);
         }
-        return inspect_pe(path);
+        return inspect_pe(path, inst_type);
     }
 
 } // namespace ocapps::inspect

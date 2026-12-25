@@ -10,6 +10,7 @@
 #include "ocapps/core/repo.hpp"
 #include "ocapps/core/search.hpp"
 #include "ocapps/core/system.hpp"
+#include "ocapps/core/utils.hpp"
 #include "ocapps/core/version.hpp"
 
 namespace ocapps::cli {
@@ -38,7 +39,7 @@ namespace ocapps::cli {
             }
             std::cout << "Synced " << repos.size() << " repo(s): " << stats.categories_downloaded
                       << " category file(s) updated, " << stats.categories_skipped << " unchanged.\n";
-            return 0;
+            return stats.errors.empty() ? 0 : 1;
         }
 
         int cmd_source(const ParsedArgs& args, const model::AppConfig& ctx) {
@@ -208,7 +209,11 @@ namespace ocapps::cli {
                     return 1;
                 }
                 const model::Package& pkg = resolved.effective;
-                const std::filesystem::path dest = ctx.app_dir / (pkg.id + ".download");
+                if (!utils::is_safe_id(pkg.id)) {
+                    std::cerr << "Error: unsafe package id: " << pkg.id << "\n";
+                    return 1;
+                }
+                const std::filesystem::path dest = ctx.app_dir / installer::package_download_filename(pkg);
                 ConsoleProgress progress;
                 net::DownloadOptions dl_opts;
                 dl_opts.insecure = args.insecure;
@@ -225,8 +230,10 @@ namespace ocapps::cli {
                 }
                 if (!args.skip_checksum && !pkg.sha256.empty()) {
                     const std::string actual = net::sha256_file(dest);
-                    if (actual != pkg.sha256) {
-                        std::cerr << "SHA-256 mismatch for " << pkg.id << "\n";
+                    if (!utils::equals_ci(actual, pkg.sha256)) {
+                        std::error_code rm_ec;
+                        std::filesystem::remove(dest, rm_ec);
+                        std::cerr << "SHA-256 mismatch for " << pkg.id << " (file removed)\n";
                         return 1;
                     }
                 }

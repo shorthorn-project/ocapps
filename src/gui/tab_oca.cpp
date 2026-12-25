@@ -308,7 +308,10 @@ namespace ocapps::gui {
             if (sel >= 0 && static_cast<size_t>(sel) < rels.size() && !rels[static_cast<size_t>(sel)].html_url.empty()) {
                 url = rels[static_cast<size_t>(sel)].html_url;
             }
-            ShellExecuteW(st.main_hwnd, L"open", i18n::utf8_to_wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            const std::wstring wurl = i18n::utf8_to_wide(url);
+            if (win32::is_safe_http_url_w(wurl)) {
+                ShellExecuteW(st.main_hwnd, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
             return true;
         }
         case IDC_OCA_INSTALL: {

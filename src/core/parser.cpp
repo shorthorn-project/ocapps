@@ -1,4 +1,5 @@
 #include "ocapps/core/parser.hpp"
+#include "ocapps/core/utils.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -496,15 +497,17 @@ namespace ocapps::parser {
             ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
             ofs.flush();
             if (!ofs.good()) {
+                ofs.close();
+                std::error_code rm_ec;
+                std::filesystem::remove(tmp, rm_ec);
                 throw std::runtime_error("Failed writing temp file: " + tmp.string());
             }
         }
-        std::error_code ec;
-        std::filesystem::rename(tmp, path, ec);
-        if (ec) {
-            // MSVCRT rename fails if target exists
-            std::filesystem::remove(path, ec);
-            std::filesystem::rename(tmp, path);
+        std::string err;
+        if (!utils::atomic_replace_file(tmp, path, &err)) {
+            std::error_code rm_ec;
+            std::filesystem::remove(tmp, rm_ec);
+            throw std::runtime_error("Failed replacing file " + path.string() + ": " + err);
         }
     }
 

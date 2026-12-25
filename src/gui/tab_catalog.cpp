@@ -43,6 +43,8 @@ namespace ocapps::gui {
 
         void populate_tree(AppState& st) {
             HWND tree = GetDlgItem(st.pages[0], IDC_CAT_TREE);
+            const bool prev_pop = st.populating_catalog;
+            st.populating_catalog = true;
             TreeView_DeleteAllItems(tree);
             st.tree_filters.clear();
 
@@ -96,6 +98,7 @@ namespace ocapps::gui {
 
             TreeView_Expand(tree, hRoot, TVE_EXPAND);
             TreeView_SelectItem(tree, to_select);
+            st.populating_catalog = prev_pop;
         }
 
         void update_details_pane(AppState& st, int row_idx) {
@@ -263,10 +266,13 @@ namespace ocapps::gui {
 
             const std::string query = i18n::wide_to_utf8(get_window_text(GetDlgItem(st.pages[0], IDC_CAT_SEARCH)));
             std::unordered_set<std::string> search_hits;
-            bool use_search = !query.empty();
+            const bool use_search = !query.empty();
             if (use_search) {
-                const auto idx = search::build_idx(st.repos);
-                for (const auto* pkg : search::search(idx, query)) {
+                if (st.search_idx_dirty) {
+                    st.search_idx = search::build_idx(st.repos);
+                    st.search_idx_dirty = false;
+                }
+                for (const auto* pkg : search::search(st.search_idx, query)) {
                     search_hits.insert(pkg->repo_id + "/" + pkg->id);
                 }
             }
@@ -375,22 +381,6 @@ namespace ocapps::gui {
                 if (!found) catalog_close_details(st);
             }
             update_install_button(st);
-        }
-
-        void copy_to_clipboard(HWND owner, const std::wstring& text) {
-            if (!OpenClipboard(owner)) return;
-            EmptyClipboard();
-            const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-            HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-            if (hmem) {
-                void* ptr = GlobalLock(hmem);
-                if (ptr) {
-                    memcpy(ptr, text.c_str(), bytes);
-                    GlobalUnlock(hmem);
-                    SetClipboardData(CF_UNICODETEXT, hmem);
-                }
-            }
-            CloseClipboard();
         }
 
     } // namespace
@@ -601,8 +591,17 @@ namespace ocapps::gui {
         }
 
         details_view_retranslate(st);
+        tile_view_retranslate(st);
         catalog_refresh(st);
     }
+
+    void catalog_clear_icon_refs(AppState& st) {
+        if (st.pages[0]) {
+            SendMessageW(GetDlgItem(st.pages[0], IDC_CAT_DET_ICON), STM_SETICON, 0, 0);
+        }
+    }
+
+    void catalog_on_search_timer(AppState& st) { populate_list(st); }
 
     void catalog_refresh(AppState& st) {
         HWND p = st.pages[0];
@@ -622,7 +621,7 @@ namespace ocapps::gui {
         switch (id) {
         case IDC_CAT_SEARCH:
             if (code == EN_CHANGE) {
-                populate_list(st);
+                SetTimer(st.main_hwnd, kTimerSearchDebounce, 150, nullptr);
                 return true;
             }
             return false;
@@ -715,26 +714,9 @@ namespace ocapps::gui {
             } else if (id == IDM_CTX_DOWNLOAD) {
                 run_download_flow(st, {row.raw});
             } else if (id == IDM_CTX_COPY_URL) {
-                copy_to_clipboard(st.main_hwnd, i18n::utf8_to_wide(row.resolved.effective.url));
+                win32::copy_to_clipboard(st.main_hwnd, i18n::utf8_to_wide(row.resolved.effective.url));
             } else if (id == IDM_CTX_UNINSTALL && row.installed) {
-                if (needs_vista_uac(st)) {
-                    prompt_relaunch_elevated(st);
-                    return true;
-                }
-                const auto msg = i18n::tr_fmt(
-                    IDS_CONFIRM_UNINSTALL,
-                    {i18n::utf8_to_wide(row.raw.name), i18n::utf8_to_wide(st.state_db.get_version(row.pkg_id))});
-                if (MessageBoxW(st.main_hwnd, msg.c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
-                                MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                    const auto res = installer::uninstall_package(row.pkg_id, st.state_db);
-                    if (!res.ok) {
-                        const auto err = i18n::tr_fmt(
-                            IDS_UNINSTALL_FAIL,
-                            {i18n::utf8_to_wide(row.raw.name), i18n::utf8_to_wide(res.error)});
-                        MessageBoxW(st.main_hwnd, err.c_str(), i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONERROR | MB_OK);
-                    }
-                    refresh_all_tabs(st);
-                }
+                run_uninstall_flow(st, row.pkg_id, row.raw.name, st.state_db.get_version(row.pkg_id), false);
             }
             return true;
         }
@@ -746,6 +728,7 @@ namespace ocapps::gui {
     bool catalog_on_notify(AppState& st, NMHDR* hdr, LRESULT& out) {
         if (hdr->idFrom == IDC_CAT_TREE && hdr->code == TVN_SELCHANGEDW) {
             const auto* nmtv = reinterpret_cast<const NMTREEVIEWW*>(hdr);
+            if (st.populating_catalog || !nmtv->itemNew.hItem) return true;
             const size_t idx = static_cast<size_t>(nmtv->itemNew.lParam);
             if (idx < st.tree_filters.size()) {
                 st.filter_repo_id = st.tree_filters[idx].repo_id;
@@ -898,10 +881,13 @@ namespace ocapps::gui {
 
     void catalog_on_media_ready(AppState& st, const std::string& source) {
         HWND lv = GetDlgItem(st.pages[0], IDC_CAT_LIST);
+        const bool is_pkg_key = source.starts_with("pkg:");
+        const std::string_view match_key = is_pkg_key ? std::string_view(source).substr(4) : std::string_view{};
         bool tile_dirty = false;
         for (size_t i = 0; i < st.catalog_rows.size(); ++i) {
             const auto& row = st.catalog_rows[i];
-            if (row.raw.icon.empty() || row.raw.icon != source) continue;
+            const bool matched = is_pkg_key ? (row.key == match_key) : (!row.raw.icon.empty() && row.raw.icon == source);
+            if (!matched) continue;
             const auto inst_opt = st.state_db.get(row.pkg_id);
             const auto icons = st.media_cache.get_or_build_pkg_icons(
                 row.key, row.raw.icon, row.resolved.effective, inst_opt ? &(*inst_opt) : nullptr);

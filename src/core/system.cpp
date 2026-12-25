@@ -146,14 +146,15 @@ namespace ocapps::system {
             run_cpuid(1, 0, eax1, ebx1, ecx1, edx1);
 
             if (edx1 & (1u << 6)) caps.hw_pae = true;
-            if (edx1 & (1u << 15)) caps.level = model::CpuLevel::Pentium2;
-            if (edx1 & (1u << 23)) caps.level = model::CpuLevel::Mmx;
-            if (edx1 & (1u << 25)) caps.level = model::CpuLevel::Sse;
-            if (edx1 & (1u << 26)) caps.level = model::CpuLevel::Sse2;
-            if (ecx1 & (1u << 0)) caps.level = model::CpuLevel::Sse3;
-            if (ecx1 & (1u << 9)) caps.level = model::CpuLevel::Ssse3;
-            if (ecx1 & (1u << 19)) caps.level = model::CpuLevel::Sse4_1;
-            if (ecx1 & (1u << 20)) caps.level = model::CpuLevel::Sse4_2;
+            const bool has_cmov = (edx1 & (1u << 15)) != 0;
+            if (has_cmov) caps.level = model::CpuLevel::Pentium2;
+            if (has_cmov && (edx1 & (1u << 23))) caps.level = model::CpuLevel::Mmx;
+            if (has_cmov && (edx1 & (1u << 25))) caps.level = model::CpuLevel::Sse;
+            if (has_cmov && (edx1 & (1u << 26))) caps.level = model::CpuLevel::Sse2;
+            if (has_cmov && (ecx1 & (1u << 0))) caps.level = model::CpuLevel::Sse3;
+            if (has_cmov && (ecx1 & (1u << 9))) caps.level = model::CpuLevel::Ssse3;
+            if (has_cmov && (ecx1 & (1u << 19))) caps.level = model::CpuLevel::Sse4_1;
+            if (has_cmov && (ecx1 & (1u << 20))) caps.level = model::CpuLevel::Sse4_2;
 
             const bool has_osxsave = (ecx1 & (1u << 27)) != 0;
             const bool has_avx = (ecx1 & (1u << 28)) != 0;
@@ -218,8 +219,6 @@ namespace ocapps::system {
         }
 
     } // namespace
-
-    model::CpuLevel detect_cpu_level() { return probe_cpu_caps().level; }
 
     model::Arch detect_os_arch() {
 #ifdef _WIN32
@@ -480,8 +479,7 @@ namespace ocapps::system {
         }
 
         if (!eff.requires_sys.min_oca.empty()) {
-            std::string min_oca_low = eff.requires_sys.min_oca;
-            for (char& c : min_oca_low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            const std::string min_oca_low = utils::lower_copy(eff.requires_sys.min_oca);
             const bool any_installed = (min_oca_low == "installed" || min_oca_low == "any");
             if (!sys.oca_installed) {
                 result.compatible = false;

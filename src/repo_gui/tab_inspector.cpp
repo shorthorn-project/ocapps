@@ -195,7 +195,8 @@ namespace ocapps::repo_gui {
     }
 
     void start_inspect_path(RepoApp& app, const fs::path& path) {
-        if (path.empty() || !fs::exists(path)) return;
+        std::error_code ec;
+        if (path.empty() || !fs::exists(path, ec)) return;
         if (app.insp_running.load()) return;
         if (app.insp_thread.joinable()) app.insp_thread.join();
 
@@ -203,20 +204,22 @@ namespace ocapps::repo_gui {
         SetDlgItemTextW(app.page_inspector, IDC_INSP_EDIT_PATH, path.wstring().c_str());
         EnableWindow(GetDlgItem(app.page_inspector, IDC_INSP_BTN_RUN), FALSE);
         app.insp_running.store(true);
+        const uint64_t gen = ++app.insp_gen;
 
         HWND main_hwnd = app.hwnd;
-        app.insp_thread = std::thread([main_hwnd, path, &app]() {
+        app.insp_thread = std::thread([main_hwnd, path, gen]() {
             auto* res = new InspectResultMsg();
+            res->gen = gen;
             res->path = path;
             res->report = inspect::inspect_path(path);
-            if (fs::is_regular_file(path)) {
+            std::error_code item_ec;
+            if (fs::is_regular_file(path, item_ec)) {
                 res->sha256 = net::sha256_file(path);
             }
             icon_extract::ExtractOptions iopts;
             iopts.hint_name = path.stem().string();
             iopts.target_size = 64;
             res->has_icon = icon_extract::extract_to_rgba(path, res->icon, iopts);
-            app.insp_running.store(false);
             PostMessageW(main_hwnd, WM_APP_INSPECT_DONE, 0, reinterpret_cast<LPARAM>(res));
         });
     }
@@ -224,22 +227,19 @@ namespace ocapps::repo_gui {
     void handle_inspector_async(RepoApp& app, UINT msg, WPARAM, LPARAM lp) {
         if (msg != WM_APP_INSPECT_DONE) return;
         std::unique_ptr<InspectResultMsg> res(reinterpret_cast<InspectResultMsg*>(lp));
+        if (res->gen != app.insp_gen) return;
         if (app.insp_thread.joinable()) app.insp_thread.join();
+        app.insp_running.store(false);
 
         HWND p = app.page_inspector;
         EnableWindow(GetDlgItem(p, IDC_INSP_BTN_RUN), TRUE);
         app.insp_last = *res;
         app.insp_has_result = true;
 
-        if (app.insp_icon_bmp) {
-            DeleteObject(app.insp_icon_bmp);
-            app.insp_icon_bmp = nullptr;
-        }
-        if (res->has_icon) {
-            app.insp_icon_bmp = create_checker_dib(res->icon, 64, 64, true, RGB(255, 255, 255));
-        }
-        SendDlgItemMessageW(p, IDC_INSP_ICON_BOX, STM_SETIMAGE, IMAGE_BITMAP,
-                            reinterpret_cast<LPARAM>(app.insp_icon_bmp));
+        HBITMAP new_bmp = res->has_icon ? create_checker_dib(res->icon, 64, 64, true, RGB(255, 255, 255)) : nullptr;
+        SendDlgItemMessageW(p, IDC_INSP_ICON_BOX, STM_SETIMAGE, IMAGE_BITMAP, reinterpret_cast<LPARAM>(new_bmp));
+        if (app.insp_icon_bmp) DeleteObject(app.insp_icon_bmp);
+        app.insp_icon_bmp = new_bmp;
         EnableWindow(GetDlgItem(p, IDC_INSP_BTN_SAVE_PNG), res->has_icon ? TRUE : FALSE);
         EnableWindow(GetDlgItem(p, IDC_INSP_BTN_CREATE), TRUE);
 
@@ -249,8 +249,8 @@ namespace ocapps::repo_gui {
         SetDlgItemTextW(p, IDC_INSP_LBL_V_INST, utf8_to_wide(pe::installer_type_to_string(rep.installer_type)).c_str());
         const std::string sargs = pe::get_silent_args(rep.installer_type);
         SetDlgItemTextW(p, IDC_INSP_LBL_V_ARGS, sargs.empty() ? L"-" : utf8_to_wide(sargs).c_str());
-        SetDlgItemTextW(p, IDC_INSP_LBL_V_MCPU, cpu_human_name(rep.mandatory_cpu).c_str());
-        SetDlgItemTextW(p, IDC_INSP_LBL_V_XCPU, cpu_human_name(rep.max_seen_cpu).c_str());
+        SetDlgItemTextW(p, IDC_INSP_LBL_V_MCPU, utf8_to_wide(model::cpu_to_display_string(rep.mandatory_cpu)).c_str());
+        SetDlgItemTextW(p, IDC_INSP_LBL_V_XCPU, utf8_to_wide(model::cpu_to_display_string(rep.max_seen_cpu)).c_str());
         SetDlgItemTextW(p, IDC_INSP_LBL_V_CPUID, (rep.has_cpuid_dispatch ? tr(IDS_YES) : tr(IDS_NO)).c_str());
         SetDlgItemTextW(p, IDC_INSP_EDIT_V_SHA, utf8_to_wide(res->sha256).c_str());
 
@@ -293,7 +293,7 @@ namespace ocapps::repo_gui {
         }
         if (id == IDC_INSP_BTN_COPY_SHA) {
             if (app.insp_has_result && !app.insp_last.sha256.empty()) {
-                copy_text_to_clipboard(app.hwnd, utf8_to_wide(app.insp_last.sha256));
+                gui::win32::copy_to_clipboard(app.hwnd, utf8_to_wide(app.insp_last.sha256));
                 app.update_status_bar(tr(IDS_SB_COPIED));
             }
             return;

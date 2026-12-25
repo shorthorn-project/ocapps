@@ -22,7 +22,6 @@
 #define IDM_CTX_DOWNLOAD    1042
 #define IDM_CTX_UNINSTALL   1043
 #define IDM_CTX_COPY_URL    1044
-#define IDM_CTX_OPEN_DIR    1045
 #define IDM_CTX_DETAILS     1046
 
 #define IDM_TRAY_OPEN       1051
@@ -57,7 +56,6 @@
 #define IDC_DET_PANEL       2300
 #define IDC_DET_BACK        2301
 #define IDC_DET_REPO_LBL    2302
-#define IDC_DET_ICON        2303
 #define IDC_DET_NAME        2304
 #define IDC_DET_SUBTITLE    2305
 #define IDC_DET_STATUS      2306
@@ -221,7 +219,6 @@
 #define IDS_MENU_HELP_SYSINFO       3032
 #define IDS_MENU_HELP_ABOUT         3033
 #define IDS_CTX_COPY_URL            3034
-#define IDS_CTX_OPEN_DIR            3035
 
 #define IDS_TAB_CATALOG             3040
 #define IDS_TAB_INSTALLED           3041

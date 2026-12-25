@@ -21,7 +21,6 @@ namespace ocapps::repo {
     };
 
     struct SyncStats {
-        size_t repos_synced = 0;
         size_t categories_downloaded = 0;
         size_t categories_skipped = 0;
         std::vector<std::string> errors;
@@ -37,5 +36,10 @@ namespace ocapps::repo {
                                               const SyncOptions& opts = {}, SyncStats* stats = nullptr);
 
     const model::Package* find_package(const std::vector<model::Repository>& repos, std::string_view pkg_id);
+
+    bool reindex_repo(const std::filesystem::path& repo_dir, model::RepoIndex& index, bool force_bump,
+                      std::vector<std::string>* missing_out = nullptr);
+    bool reindex_repo(const std::filesystem::path& repo_dir, bool force_bump, model::RepoIndex* out_index = nullptr,
+                      std::vector<std::string>* missing_out = nullptr);
 
 } // namespace ocapps::repo

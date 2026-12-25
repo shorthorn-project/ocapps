@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "ocapps/core/icon_extract.hpp"
@@ -15,6 +16,7 @@
 #include "ocapps/core/model.hpp"
 #include "ocapps/core/net.hpp"
 #include "ocapps/core/pe.hpp"
+#include "ocapps/gui/win32_util.hpp"
 
 namespace ocapps::repo_gui {
 
@@ -180,6 +182,10 @@ namespace ocapps::repo_gui {
     };
 
     struct FetchResultMsg {
+        uint64_t gen = 0;
+        std::string target_cat;
+        std::string target_pkg;
+        model::Arch target_arch = model::Arch::X64;
         bool ok = false;
         bool cancelled = false;
         std::string url;
@@ -199,6 +205,9 @@ namespace ocapps::repo_gui {
     };
 
     struct OcaLatestMsg {
+        uint64_t gen = 0;
+        std::string target_cat;
+        std::string target_pkg;
         bool ok = false;
         bool select_latest = false;
         std::string latest_stable;
@@ -206,6 +215,7 @@ namespace ocapps::repo_gui {
     };
 
     struct InspectResultMsg {
+        uint64_t gen = 0;
         std::filesystem::path path;
         std::string sha256;
         inspect::BinaryReport report;
@@ -258,6 +268,8 @@ namespace ocapps::repo_gui {
         HIMAGELIST tree_icons = nullptr;
         int img_folder = 0;
         int img_pkg_default = 1;
+        std::unordered_map<std::string, int> tree_icon_cache;
+        std::wstring last_filter_text;
         int splitter_x = 248;
         int splitter_top = 8;
         int splitter_bot = 400;
@@ -279,10 +291,15 @@ namespace ocapps::repo_gui {
 
         std::atomic<bool> fetch_running{false};
         std::atomic<bool> fetch_cancel{false};
+        uint64_t fetch_gen = 0;
         std::thread fetch_thread;
 
         std::atomic<bool> oca_latest_running{false};
         std::atomic<bool> oca_latest_cancel{false};
+        uint64_t oca_latest_gen = 0;
+        bool oca_select_latest_pending = false;
+        std::string oca_pending_cat;
+        std::string oca_pending_pkg;
         std::thread oca_latest_thread;
         std::vector<OcaVersionEntry> oca_versions;
 
@@ -291,14 +308,19 @@ namespace ocapps::repo_gui {
         bool insp_has_result = false;
         HBITMAP insp_icon_bmp = nullptr;
         std::atomic<bool> insp_running{false};
+        uint64_t insp_gen = 0;
         std::thread insp_thread;
 
         std::vector<UrlVerifyRow> verify_rows;
         std::atomic<bool> verify_running{false};
         std::atomic<bool> verify_cancel{false};
+        uint64_t verify_gen = 0;
         std::thread verify_thread;
         int verify_done_count = 0;
         int verify_broken_count = 0;
+
+        void cancel_all_workers();
+        void reset_tree_icon_cache();
 
         void load_settings();
         void save_settings();
@@ -324,14 +346,10 @@ namespace ocapps::repo_gui {
                                COLORREF bg_color);
     HICON create_hicon_from_rgba(const icon_extract::RgbaBitmap& bmp, int size);
     std::wstring format_bytes_human(int64_t bytes);
-    std::wstring cpu_human_name(model::CpuLevel cpu);
     std::string trim_copy(std::string_view s);
     bool is_valid_id(std::string_view id);
-    std::vector<std::string> split_csv(std::string_view raw);
     std::string join_csv(const std::vector<std::string>& items);
-    std::string deps_to_csv(const std::vector<model::DepSpec>& deps);
-    std::vector<model::DepSpec> csv_to_deps(std::string_view raw);
-    void copy_text_to_clipboard(HWND owner, const std::wstring& text);
+    void pull_ui_into_edit_pkg(RepoApp& app);
 
     bool browse_folder_dialog(HWND owner, const std::wstring& title, std::filesystem::path& out);
     bool open_file_dialog(HWND owner, const wchar_t* filter, std::filesystem::path& out);

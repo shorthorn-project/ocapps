@@ -7,6 +7,7 @@
 #include <curl/curl.h>
 #include <fstream>
 #include <mbedtls/sha256.h>
+#include "ocapps/core/utils.hpp"
 #include "ocapps/platform/ca_bundle.hpp"
 
 namespace ocapps::net {
@@ -127,8 +128,19 @@ namespace ocapps::net {
             return 0;
         }
 
-        size_t discard_write_cb(char*, size_t size, size_t nmemb, void*) {
-            return size * nmemb;
+        struct ProbeWriteContext {
+            bool stop_on_data = false;
+            bool stopped = false;
+        };
+
+        size_t probe_write_cb(char*, size_t size, size_t nmemb, void* userdata) {
+            const size_t total = size * nmemb;
+            auto* ctx = static_cast<ProbeWriteContext*>(userdata);
+            if (ctx && ctx->stop_on_data && total > 0) {
+                ctx->stopped = true;
+                return 0;
+            }
+            return total;
         }
 
         size_t probe_header_cb(char* buffer, size_t size, size_t nitems, void* userdata) {
@@ -271,8 +283,12 @@ namespace ocapps::net {
 
         const CURLcode rc = curl_easy_perform(curl.ptr);
         curl_easy_getinfo(curl.ptr, CURLINFO_RESPONSE_CODE, &result.http_code);
+        bool write_ok = true;
         if (wctx.ofs.is_open()) {
+            wctx.ofs.flush();
+            write_ok = wctx.ofs.good();
             wctx.ofs.close();
+            if (!wctx.ofs.good()) write_ok = false;
         }
 
         if ((rc == CURLE_RANGE_ERROR || result.http_code == 416) && existing_size > 0) {
@@ -282,13 +298,15 @@ namespace ocapps::net {
             return download_file(url, dest, retry_opts);
         }
 
-        if (rc != CURLE_OK) {
+        if (rc != CURLE_OK || !write_ok) {
             if (!opts.resume) {
                 std::filesystem::remove(part_path, ec);
             }
             if (rc == CURLE_ABORTED_BY_CALLBACK && opts.cancel && opts.cancel->load(std::memory_order_relaxed)) {
                 result.cancelled = true;
                 result.error = "Cancelled";
+            } else if (!write_ok) {
+                result.error = "Failed writing downloaded data to disk";
             } else {
                 result.error = curl_easy_strerror(rc);
             }
@@ -310,18 +328,20 @@ namespace ocapps::net {
             return result;
         }
 
-        if (!wctx.opened && existing_size == 0) {
-            std::ofstream empty_ofs(part_path, std::ios::binary | std::ios::trunc);
+        if (!wctx.opened) {
+            if (result.http_code == 200 || existing_size == 0) {
+                std::ofstream empty_ofs(part_path, std::ios::binary | std::ios::trunc);
+                if (!empty_ofs.good()) {
+                    result.error = "Failed creating empty output file";
+                    return result;
+                }
+            }
         }
 
-        std::filesystem::rename(part_path, dest, ec);
-        if (ec) {
-            std::filesystem::remove(dest, ec);
-            std::filesystem::rename(part_path, dest, ec);
-            if (ec) {
-                result.error = "Failed to move downloaded file into place: " + ec.message();
-                return result;
-            }
+        std::string repl_err;
+        if (!utils::atomic_replace_file(part_path, dest, &repl_err)) {
+            result.error = "Failed to move downloaded file into place: " + repl_err;
+            return result;
         }
 
         result.ok = true;
@@ -352,7 +372,9 @@ namespace ocapps::net {
             curl_easy_setopt(curl.ptr, CURLOPT_CONNECTTIMEOUT, 10L);
             curl_easy_setopt(curl.ptr, CURLOPT_TIMEOUT, opts.timeout_sec > 0 ? opts.timeout_sec : 20L);
             curl_easy_setopt(curl.ptr, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl.ptr, CURLOPT_WRITEFUNCTION, discard_write_cb);
+            ProbeWriteContext pwctx{use_range_get, false};
+            curl_easy_setopt(curl.ptr, CURLOPT_WRITEFUNCTION, probe_write_cb);
+            curl_easy_setopt(curl.ptr, CURLOPT_WRITEDATA, &pwctx);
             if (use_range_get) {
                 curl_easy_setopt(curl.ptr, CURLOPT_NOBODY, 0L);
                 curl_easy_setopt(curl.ptr, CURLOPT_RANGE, "0-0");
@@ -370,9 +392,12 @@ namespace ocapps::net {
             }
 
             apply_tls_options(curl.ptr, opts);
-            const CURLcode rc = curl_easy_perform(curl.ptr);
+            CURLcode rc = curl_easy_perform(curl.ptr);
             curl_easy_getinfo(curl.ptr, CURLINFO_RESPONSE_CODE, &res.http_code);
-            if (!use_range_get) {
+            if (rc == CURLE_WRITE_ERROR && pwctx.stopped && res.http_code > 0) {
+                rc = CURLE_OK;
+            }
+            if (res.content_length < 0) {
                 curl_off_t cl = -1;
                 if (curl_easy_getinfo(curl.ptr, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &cl) == CURLE_OK && cl >= 0) {
                     res.content_length = static_cast<int64_t>(cl);
@@ -402,19 +427,6 @@ namespace ocapps::net {
             res.error = "HTTP " + std::to_string(res.http_code);
         }
         return res;
-    }
-
-    std::string sha256_bytes(std::string_view data) {
-        unsigned char digest[32]{};
-        mbedtls_sha256_context ctx;
-        mbedtls_sha256_init(&ctx);
-        mbedtls_sha256_starts(&ctx, 0);
-        if (!data.empty()) {
-            mbedtls_sha256_update(&ctx, reinterpret_cast<const unsigned char*>(data.data()), data.size());
-        }
-        mbedtls_sha256_finish(&ctx, digest);
-        mbedtls_sha256_free(&ctx);
-        return to_hex_lower(digest);
     }
 
     std::string sha256_file(const std::filesystem::path& path) {

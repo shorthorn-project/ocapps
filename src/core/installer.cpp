@@ -21,25 +21,31 @@ namespace ocapps::installer {
 
     namespace {
 
-        bool is_http_url(std::string_view s) {
-            return s.starts_with("http://") || s.starts_with("https://");
-        }
+        bool is_safe_uninstall_dir(const std::filesystem::path& raw_dir) {
+            if (raw_dir.empty()) return false;
+            std::error_code ec;
+            std::filesystem::path p = std::filesystem::weakly_canonical(raw_dir, ec);
+            if (ec || p.empty()) p = raw_dir.lexically_normal();
 
-        std::string filename_from_url(const model::Package& pkg) {
-            std::string ext;
-            if (pkg.type == model::PackageType::Zip) ext = ".zip";
-            else if (pkg.type == model::PackageType::Msi) ext = ".msi";
-            else if (pkg.type == model::PackageType::Exe) ext = ".exe";
-            else {
-                std::string_view url = pkg.url;
-                if (size_t q = url.find('?'); q != std::string_view::npos) url = url.substr(0, q);
-                if (size_t slash = url.rfind('/'); slash != std::string_view::npos) url = url.substr(slash + 1);
-                if (size_t dot = url.rfind('.'); dot != std::string_view::npos && url.size() - dot <= 5) {
-                    ext = std::string(url.substr(dot));
+            const std::filesystem::path rel = p.relative_path();
+            int depth = 0;
+            for (const auto& part : rel) {
+                if (!part.empty() && part != "." && part != "/" && part != "\\") {
+                    ++depth;
                 }
             }
-            if (ext.empty()) ext = ".bin";
-            return pkg.id + ext;
+            if (depth < 2) return false;
+
+            const std::string low = utils::lower_copy(p.string());
+            auto is_protected = [&](const char* env_expr) {
+                const std::string exp = utils::lower_copy(utils::expand_env_vars(env_expr));
+                return !exp.empty() && exp.find('%') == std::string::npos && (low == exp || low == exp + "\\");
+            };
+            if (is_protected("%SystemRoot%") || is_protected("%ProgramFiles%") || is_protected("%ProgramFiles(x86)%") ||
+                is_protected("%USERPROFILE%") || is_protected("%APPDATA%") || is_protected("%LOCALAPPDATA%")) {
+                return false;
+            }
+            return true;
         }
 
         bool is_pkg_satisfied(const model::Package& pkg, std::string_view constraint, const db::StateDB& state_db,
@@ -143,11 +149,19 @@ namespace ocapps::installer {
                     const model::Arch opt_arch = dep_arch_for(*opt_pkg, resolved.selected_arch);
                     const auto opt_resolved = system::resolve_package(*opt_pkg, sys, opt_arch);
                     if (!opt_resolved.available) {
+                        plan.warnings.push_back(pkg.id + ": optional dependency '" + opt.id + "' skipped (" +
+                                                opt_resolved.reason + ")");
                         continue;
                     }
                     std::string det_src;
                     if (is_pkg_satisfied(opt_resolved.effective, opt.constraint, state_db, detector, det_src)) {
                         plan.skipped_detected.push_back(opt.id + " (" + det_src + ")");
+                        continue;
+                    }
+                    if (!opt.constraint.empty() && !opt_resolved.effective.version.empty() &&
+                        !version::satisfies(opt_resolved.effective.version, opt.constraint)) {
+                        plan.warnings.push_back(pkg.id + ": optional dependency '" + opt.id + "' version " +
+                                                opt_resolved.effective.version + " does not satisfy " + opt.constraint);
                         continue;
                     }
                     opt_seen.insert(opt.id);
@@ -210,19 +224,42 @@ namespace ocapps::installer {
             if (!std::filesystem::exists(install_dir, ec) || !std::filesystem::is_directory(install_dir, ec)) {
                 return targets;
             }
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(install_dir, ec)) {
-                if (ec) break;
-                if (!entry.is_regular_file(ec)) continue;
-                std::string ext = entry.path().extension().string();
-                for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                if (ext == ".exe") {
-                    targets.push_back(entry.path().string());
+            for (auto it = std::filesystem::recursive_directory_iterator(
+                     install_dir, std::filesystem::directory_options::skip_permission_denied, ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                std::error_code item_ec;
+                if (!it->is_regular_file(item_ec) || item_ec) continue;
+                if (utils::equals_ci(it->path().extension().string(), ".exe")) {
+                    targets.push_back(it->path().string());
                 }
             }
             return targets;
         }
 
     } // namespace
+
+    std::string package_download_filename(const model::Package& pkg) {
+        std::string safe_id = utils::is_safe_id(pkg.id) ? pkg.id : std::string("package");
+        std::string ext;
+        if (pkg.type == model::PackageType::Zip) ext = ".zip";
+        else if (pkg.type == model::PackageType::Msi) ext = ".msi";
+        else if (pkg.type == model::PackageType::Exe) ext = ".exe";
+        else {
+            std::string_view url = pkg.url;
+            if (size_t q = url.find_first_of("?#"); q != std::string_view::npos) url = url.substr(0, q);
+            if (size_t slash = url.find_last_of("/\\"); slash != std::string_view::npos) url = url.substr(slash + 1);
+            if (size_t dot = url.rfind('.'); dot != std::string_view::npos && url.size() - dot <= 5) {
+                std::string_view cand = url.substr(dot);
+                bool ok_ext = cand.size() >= 2;
+                for (size_t i = 1; i < cand.size() && ok_ext; ++i) {
+                    if (!std::isalnum(static_cast<unsigned char>(cand[i]))) ok_ext = false;
+                }
+                if (ok_ext) ext = std::string(cand);
+            }
+        }
+        if (ext.empty()) ext = ".bin";
+        return safe_id + ext;
+    }
 
     std::vector<model::Package> InstallPlan::ordered_queue(bool include_deps, bool include_optional) const {
         std::vector<model::Package> q;
@@ -236,6 +273,27 @@ namespace ocapps::installer {
         };
         if (include_deps) push_unique(required_deps);
         if (include_optional) push_unique(optional_deps);
+        push_unique(requested);
+        return q;
+    }
+
+    std::vector<model::Package> InstallPlan::ordered_queue_selected(
+        bool include_deps, const std::unordered_set<std::string>& selected_opt_ids) const {
+        std::vector<model::Package> q;
+        std::unordered_set<std::string> seen;
+        auto push_unique = [&](const std::vector<model::Package>& src) {
+            for (const auto& p : src) {
+                if (seen.insert(p.id).second) {
+                    q.push_back(p);
+                }
+            }
+        };
+        if (include_deps) push_unique(required_deps);
+        for (const auto& p : optional_deps) {
+            if (selected_opt_ids.count(p.id) && seen.insert(p.id).second) {
+                q.push_back(p);
+            }
+        }
         push_unique(requested);
         return q;
     }
@@ -291,12 +349,19 @@ namespace ocapps::installer {
             return res;
         }
 
-        const std::filesystem::path payload = dl_dir / filename_from_url(pkg);
+        if (!utils::is_safe_id(pkg.id)) {
+            res.error = "Unsafe package id: '" + pkg.id + "'";
+            return res;
+        }
+        const std::filesystem::path payload = dl_dir / package_download_filename(pkg);
+        bool sha_verified = false;
 
-        if (is_http_url(pkg.url)) {
+        if (utils::is_http_url(pkg.url)) {
             const bool cached_ok = !opts.skip_checksum && !pkg.sha256.empty() && std::filesystem::exists(payload, ec) &&
-                net::sha256_file(payload) == pkg.sha256;
-            if (!cached_ok) {
+                utils::equals_ci(net::sha256_file(payload), pkg.sha256);
+            if (cached_ok) {
+                sha_verified = true;
+            } else {
                 report(Stage::Downloading, 0, 0);
                 net::DownloadOptions dl_opts;
                 dl_opts.insecure = opts.insecure;
@@ -332,10 +397,10 @@ namespace ocapps::installer {
             return res;
         }
 
-        if (!opts.skip_checksum && !pkg.sha256.empty()) {
+        if (!sha_verified && !opts.skip_checksum && !pkg.sha256.empty()) {
             report(Stage::Verifying);
             const std::string actual = net::sha256_file(payload);
-            if (actual != pkg.sha256) {
+            if (!utils::equals_ci(actual, pkg.sha256)) {
                 std::filesystem::remove(payload, ec);
                 std::filesystem::remove(payload.string() + ".part", ec);
                 res.error = "SHA-256 mismatch for " + pkg.id + " (expected " + pkg.sha256 + ", got " + actual + ")";
@@ -344,14 +409,15 @@ namespace ocapps::installer {
         }
 
         report(Stage::Inspecting);
-        pe::InstallerType inst_type = pe::detect(payload);
+        pe::InstallerType inst_type = pe::InstallerType::UNKNOWN;
         if (pkg.type == model::PackageType::Zip) inst_type = pe::InstallerType::ZIP;
         else if (pkg.type == model::PackageType::Msi) inst_type = pe::InstallerType::MSI;
+        else inst_type = pe::detect(payload);
 
         if (pkg.requires_sys.min_cpu == model::CpuLevel::Auto &&
             (inst_type == pe::InstallerType::ZIP || inst_type == pe::InstallerType::UNKNOWN)) {
             const auto rep = (inst_type == pe::InstallerType::ZIP) ? inspect::inspect_zip(payload)
-                                                                   : inspect::inspect_pe(payload);
+                                                                   : inspect::inspect_pe(payload, inst_type);
             if (rep.valid_pe && static_cast<int>(rep.mandatory_cpu) > static_cast<int>(sys.cpu_level)) {
                 const std::string warn = pkg.id + ": binary appears to require CPU " +
                     std::string(model::cpu_to_display_string(rep.mandatory_cpu)) + " (host has " +
@@ -542,11 +608,14 @@ namespace ocapps::installer {
             res.warnings.push_back("Skipped Windows uninstall_cmd on non-Windows host");
 #endif
         } else if (!app->install_dir.empty()) {
+            const std::filesystem::path dir_path(utils::expand_env_vars(app->install_dir));
             std::error_code ec;
-            if (std::filesystem::exists(app->install_dir, ec)) {
-                std::filesystem::remove_all(app->install_dir, ec);
+            if (!is_safe_uninstall_dir(dir_path)) {
+                res.warnings.push_back("Refused to remove unsafe install_dir: " + dir_path.string());
+            } else if (std::filesystem::exists(dir_path, ec)) {
+                std::filesystem::remove_all(dir_path, ec);
                 if (ec) {
-                    res.warnings.push_back("Could not fully remove " + app->install_dir + ": " + ec.message());
+                    res.warnings.push_back("Could not fully remove " + dir_path.string() + ": " + ec.message());
                 }
             }
         }

@@ -14,19 +14,17 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "ocapps/core/image.hpp"
 #include "ocapps/core/model.hpp"
 
 namespace ocapps::gui::media {
 
-    struct DecodedImage {
-        int width = 0;
-        int height = 0;
-        std::vector<uint8_t> rgba;
-    };
+    using DecodedImage = image::RgbaImage;
 
     bool decode_file(const std::filesystem::path& path, DecodedImage& out, int preferred_icon_size = 48);
 
     HBITMAP create_dib_scaled(const DecodedImage& img, int target_w, int target_h, COLORREF bg_color);
+    HBITMAP create_dib_full(const DecodedImage& img, COLORREF bg_color);
     HICON create_hicon_scaled(const DecodedImage& img, int size);
 
     HICON extract_file_icon(const std::filesystem::path& path, int size);
@@ -63,12 +61,18 @@ namespace ocapps::gui::media {
 
       private:
         struct Job {
+            bool is_local_exe = false;
             std::string source;
             int preferred_size = 48;
+            std::string pkg_key;
+            model::Package eff;
+            bool has_installed = false;
+            model::InstalledApp installed;
         };
 
         void worker_loop();
         std::filesystem::path resolve_cache_path(const std::string& source) const;
+        void retire_icon_locked(HICON ico);
 
         HWND notify_hwnd_ = nullptr;
         UINT notify_msg_ = 0;
@@ -82,9 +86,11 @@ namespace ocapps::gui::media {
         std::deque<Job> queue_;
         std::unordered_set<std::string> pending_;
         std::unordered_set<std::string> failed_;
+        std::unordered_set<std::string> local_queued_;
         std::unordered_map<std::string, std::shared_ptr<const DecodedImage>> images_;
         std::unordered_map<std::string, IconPair> pkg_icons_;
         std::unordered_map<std::string, bool> pkg_icon_from_custom_;
+        std::vector<HICON> retired_icons_;
         HICON fallback_small_ = nullptr;
         HICON fallback_large_ = nullptr;
         std::thread worker_;

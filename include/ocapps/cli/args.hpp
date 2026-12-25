@@ -34,6 +34,7 @@ namespace ocapps::cli {
         bool insecure = false;
         bool tui = false;
         bool tray = false;
+        std::string parse_error;
     };
 
     ParsedArgs parse(int argc, char* argv[]);

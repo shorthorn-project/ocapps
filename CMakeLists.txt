@@ -136,7 +136,6 @@ set(ENABLE_ARES OFF CACHE BOOL "" FORCE)
 set(ENABLE_THREADED_RESOLVER OFF CACHE BOOL "" FORCE)
 set(USE_WIN32_IDN OFF CACHE BOOL "" FORCE)
 set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
-set(USE_WINDOWS_SSPI OFF CACHE BOOL "" FORCE)
 set(CURL_WINDOWS_SSPI OFF CACHE BOOL "" FORCE)
 set(HTTP_ONLY ON CACHE BOOL "" FORCE)
 set(CURL_DISABLE_LDAP ON CACHE BOOL "" FORCE)
@@ -233,6 +232,7 @@ add_library(ocapps_core STATIC
     src/core/db.cpp
     src/core/net.cpp
     src/core/utils.cpp
+    src/core/image.cpp
     src/core/repo.cpp
     src/core/search.cpp
     src/core/system.cpp
@@ -242,6 +242,7 @@ add_library(ocapps_core STATIC
     src/core/inspect.cpp
     src/core/installer.cpp
 )
+target_include_directories(ocapps_core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
 target_link_libraries(ocapps_core PUBLIC ocapps_platform)
 if(NOT MSVC)
     target_compile_options(ocapps_core PRIVATE -Wall -Wextra)
@@ -257,6 +258,7 @@ set(OCAPPS_SOURCES
 if(WIN32)
     set(OCAPPS_GUI_SOURCES
         src/gui/i18n.cpp
+        src/gui/win32_util.cpp
         src/gui/settings.cpp
         src/gui/markdown.cpp
         src/gui/media.cpp
@@ -278,13 +280,11 @@ if(WIN32)
         set_source_files_properties(resources/ocapps.rc PROPERTIES COMPILE_FLAGS "-c 65001")
     endif()
     add_executable(ocapps WIN32 ${OCAPPS_SOURCES})
-    target_include_directories(ocapps PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
     target_link_libraries(ocapps PRIVATE
         ocapps_core
         rebuildTUI::rebuildTUI
         comctl32
         gdi32
-        shell32
         user32
         ole32
     )
@@ -308,6 +308,7 @@ add_custom_command(TARGET ocapps POST_BUILD
 if(WIN32)
     set(OCAPPS_REPO_GUI_SOURCES
         src/gui/i18n.cpp
+        src/gui/win32_util.cpp
         src/repo_gui/app.cpp
         src/repo_gui/tab_packages.cpp
         src/repo_gui/tab_inspector.cpp
@@ -327,7 +328,6 @@ if(WIN32)
         ocapps_core
         comctl32
         gdi32
-        shell32
         user32
         ole32
         comdlg32

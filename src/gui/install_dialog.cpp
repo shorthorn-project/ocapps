@@ -2,10 +2,14 @@
 #include "internal.hpp"
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
+#include <unordered_set>
 #include "ocapps/core/net.hpp"
 #include "ocapps/core/oca.hpp"
+#include "ocapps/core/utils.hpp"
 
 namespace ocapps::gui {
 
@@ -13,17 +17,6 @@ namespace ocapps::gui {
 
         constexpr const wchar_t* kConfirmClass = L"OCAppsConfirmDlg";
         constexpr const wchar_t* kProgressClass = L"OCAppsProgressDlg";
-
-        void center_over_parent(HWND dlg, HWND parent, int w, int h) {
-            RECT prc{};
-            if (parent && GetWindowRect(parent, &prc)) {
-                const int x = prc.left + ((prc.right - prc.left) - w) / 2;
-                const int y = prc.top + ((prc.bottom - prc.top) - h) / 2;
-                SetWindowPos(dlg, nullptr, std::max(0, x), std::max(0, y), w, h, SWP_NOZORDER);
-            } else {
-                SetWindowPos(dlg, nullptr, 120, 120, w, h, SWP_NOZORDER);
-            }
-        }
 
         std::wstring fmt_pkg_title(const model::Package& p) {
             std::wstring s = i18n::utf8_to_wide(p.name);
@@ -34,16 +27,21 @@ namespace ocapps::gui {
             return s;
         }
 
-        std::wstring format_speed(double bps) {
-            wchar_t buf[48]{};
-            if (bps >= 1024.0 * 1024.0) {
-                std::swprintf(buf, 48, L"%.1f MB/s", bps / (1024.0 * 1024.0));
-            } else if (bps >= 1024.0) {
-                std::swprintf(buf, 48, L"%.0f KB/s", bps / 1024.0);
-            } else {
-                std::swprintf(buf, 48, L"%.0f B/s", bps);
+        bool enable_shutdown_privilege() {
+            HANDLE tok = nullptr;
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok)) {
+                return false;
             }
-            return buf;
+            TOKEN_PRIVILEGES tp{};
+            const bool ok = LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &tp.Privileges[0].Luid) != FALSE;
+            if (ok) {
+                tp.PrivilegeCount = 1;
+                tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+                AdjustTokenPrivileges(tok, FALSE, &tp, 0, nullptr, nullptr);
+            }
+            const DWORD err = GetLastError();
+            CloseHandle(tok);
+            return ok && err == ERROR_SUCCESS;
         }
 
         struct ConfirmState {
@@ -51,7 +49,7 @@ namespace ocapps::gui {
             const installer::InstallPlan* plan = nullptr;
             bool accepted = false;
             bool silent = true;
-            bool include_optional = false;
+            std::unordered_set<std::string> selected_opt_ids;
             bool done = false;
             HWND hwnd = nullptr;
         };
@@ -78,13 +76,12 @@ namespace ocapps::gui {
                     if (id == IDC_DLG_OK || id == IDOK) {
                         cs->silent = (SendMessageW(GetDlgItem(hwnd, IDC_DLG_SILENT), BM_GETCHECK, 0, 0) == BST_CHECKED);
                         HWND opt_lv = GetDlgItem(hwnd, IDC_DLG_OPT_LIST);
-                        cs->include_optional = false;
-                        if (opt_lv) {
+                        cs->selected_opt_ids.clear();
+                        if (opt_lv && cs->plan) {
                             const int cnt = ListView_GetItemCount(opt_lv);
-                            for (int i = 0; i < cnt; ++i) {
+                            for (int i = 0; i < cnt && static_cast<size_t>(i) < cs->plan->optional_deps.size(); ++i) {
                                 if (ListView_GetCheckState(opt_lv, i)) {
-                                    cs->include_optional = true;
-                                    break;
+                                    cs->selected_opt_ids.insert(cs->plan->optional_deps[static_cast<size_t>(i)].id);
                                 }
                             }
                         }
@@ -121,6 +118,9 @@ namespace ocapps::gui {
                 }
                 DestroyWindow(hwnd);
                 return 0;
+            case WM_NCDESTROY:
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                return 0;
             default:
                 break;
             }
@@ -128,7 +128,7 @@ namespace ocapps::gui {
         }
 
         bool show_confirm_dialog(AppState& st, const installer::InstallPlan& plan, bool& silent_out,
-                                 bool& include_opt_out) {
+                                 std::unordered_set<std::string>& selected_opt_out) {
             static bool registered = false;
             if (!registered) {
                 WNDCLASSEXW wc{};
@@ -158,7 +158,7 @@ namespace ocapps::gui {
             if (!dlg) return false;
             cs.hwnd = dlg;
             SetWindowLongPtrW(dlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&cs));
-            center_over_parent(dlg, st.main_hwnd, dlg_w, dlg_h);
+            win32::center_dialog(dlg, st.main_hwnd, dlg_w, dlg_h);
 
             RECT crc{};
             GetClientRect(dlg, &crc);
@@ -261,16 +261,25 @@ namespace ocapps::gui {
 
             EnableWindow(st.main_hwnd, FALSE);
             MSG msg{};
-            while (!cs.done && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            while (!cs.done) {
+                const BOOL r = GetMessageW(&msg, nullptr, 0, 0);
+                if (r <= 0) {
+                    if (r == 0) PostQuitMessage(static_cast<int>(msg.wParam));
+                    cs.accepted = false;
+                    break;
+                }
                 if (IsDialogMessageW(dlg, &msg)) continue;
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+            }
+            if (IsWindow(dlg)) {
+                DestroyWindow(dlg);
             }
             EnableWindow(st.main_hwnd, TRUE);
             SetForegroundWindow(st.main_hwnd);
 
             silent_out = cs.silent;
-            include_opt_out = cs.include_optional;
+            selected_opt_out = std::move(cs.selected_opt_ids);
             return cs.accepted;
         }
 
@@ -290,6 +299,14 @@ namespace ocapps::gui {
             bool had_error = false;
         };
 
+        struct CpuWarnReq {
+            std::wstring text;
+            std::mutex mu;
+            std::condition_variable cv;
+            bool answered = false;
+            bool allow = false;
+        };
+
         struct ProgressState {
             AppState* app = nullptr;
             bool download_only = false;
@@ -297,9 +314,10 @@ namespace ocapps::gui {
             bool done_loop = false;
             bool reboot_required = false;
             std::atomic<bool> cancel{false};
+            std::mutex warn_mu;
+            std::condition_variable warn_cv;
             std::thread worker;
             HWND hwnd = nullptr;
-            std::wstring log_text;
         };
 
         std::wstring stage_label(installer::Stage st) {
@@ -324,16 +342,6 @@ namespace ocapps::gui {
             }
         }
 
-        void append_dlg_log(ProgressState& ps, const std::wstring& line) {
-            if (!ps.log_text.empty()) ps.log_text += L"\r\n";
-            ps.log_text += line;
-            HWND edit = GetDlgItem(ps.hwnd, IDC_DLG_LOG);
-            SetWindowTextW(edit, ps.log_text.c_str());
-            const int len = GetWindowTextLengthW(edit);
-            SendMessageW(edit, EM_SETSEL, len, len);
-            SendMessageW(edit, EM_SCROLLCARET, 0, 0);
-        }
-
         LRESULT CALLBACK progress_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             auto* ps = reinterpret_cast<ProgressState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
             switch (msg) {
@@ -353,11 +361,11 @@ namespace ocapps::gui {
                         SendMessageW(pb_item, PBM_SETPOS, std::clamp(pos, 0, 1000), 0);
                         const int pct = static_cast<int>((sp->done * 100ull) / sp->total);
                         const std::wstring stats = std::to_wstring(pct) + L"% - " + format_bytes(sp->done) +
-                            L" / " + format_bytes(sp->total) + L" - " + format_speed(sp->speed_bps);
+                            L" / " + format_bytes(sp->total) + L" - " + win32::format_speed_bps(sp->speed_bps);
                         SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STATS), stats.c_str());
                     } else if (sp->stage == installer::Stage::Downloading && sp->done > 0) {
                         const std::wstring stats =
-                            format_bytes(sp->done) + L" - " + format_speed(sp->speed_bps);
+                            format_bytes(sp->done) + L" - " + win32::format_speed_bps(sp->speed_bps);
                         SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_STATS), stats.c_str());
                     } else if (sp->stage == installer::Stage::Done) {
                         SendMessageW(pb_item, PBM_SETPOS, 1000, 0);
@@ -381,17 +389,25 @@ namespace ocapps::gui {
             case WM_APP_INST_LOG: {
                 auto* text = reinterpret_cast<std::wstring*>(lParam);
                 if (ps && text) {
-                    append_dlg_log(*ps, *text);
+                    win32::append_edit_log(GetDlgItem(hwnd, IDC_DLG_LOG), *text);
                 }
                 delete text;
                 return 0;
             }
             case WM_APP_INST_CPU_WARN: {
-                auto* text = reinterpret_cast<std::wstring*>(lParam);
-                const std::wstring body = i18n::tr_fmt(IDS_MSG_CPU_WARN_BODY, {text ? *text : L""});
-                const int ans = MessageBoxW(hwnd, body.c_str(), i18n::tr(IDS_MSG_CPU_WARN_TITLE).c_str(),
-                                            MB_YESNO | MB_ICONWARNING);
-                return (ans == IDYES) ? 1 : 0;
+                auto* req = reinterpret_cast<CpuWarnReq*>(lParam);
+                if (req) {
+                    const std::wstring body = i18n::tr_fmt(IDS_MSG_CPU_WARN_BODY, {req->text});
+                    const int ans = MessageBoxW(hwnd, body.c_str(), i18n::tr(IDS_MSG_CPU_WARN_TITLE).c_str(),
+                                                MB_YESNO | MB_ICONWARNING);
+                    {
+                        std::lock_guard<std::mutex> lk(req->mu);
+                        req->allow = (ans == IDYES);
+                        req->answered = true;
+                    }
+                    req->cv.notify_one();
+                }
+                return 0;
             }
             case WM_APP_INST_DONE: {
                 auto* dp = reinterpret_cast<DonePayload*>(lParam);
@@ -409,7 +425,7 @@ namespace ocapps::gui {
                     SetWindowTextW(GetDlgItem(hwnd, IDC_DLG_CANCEL), i18n::tr(IDS_BTN_CLOSE).c_str());
                     EnableWindow(GetDlgItem(hwnd, IDC_DLG_CANCEL), TRUE);
                     if (dp->reboot_required) {
-                        append_dlg_log(*ps, i18n::tr(IDS_MSG_REBOOT_RECOMMENDED));
+                        win32::append_edit_log(GetDlgItem(hwnd, IDC_DLG_LOG), i18n::tr(IDS_MSG_REBOOT_RECOMMENDED));
                         ShowWindow(GetDlgItem(hwnd, IDC_DLG_REBOOT), SW_SHOW);
                     }
                 }
@@ -430,7 +446,11 @@ namespace ocapps::gui {
                         return 0;
                     }
                     if (id == IDC_DLG_REBOOT && ps->finished) {
-                        ExitWindowsEx(EWX_REBOOT, 0);
+                        enable_shutdown_privilege();
+                        if (!ExitWindowsEx(EWX_REBOOT, 0)) {
+                            MessageBoxW(hwnd, L"Failed to initiate system reboot (insufficient privileges).",
+                                        i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONERROR | MB_OK);
+                        }
                         return 0;
                     }
                 }
@@ -444,12 +464,16 @@ namespace ocapps::gui {
                 if (ps) {
                     if (!ps->finished) {
                         ps->cancel.store(true);
+                        ps->warn_cv.notify_all();
                         EnableWindow(GetDlgItem(hwnd, IDC_DLG_CANCEL), FALSE);
                         return 0;
                     }
                     ps->done_loop = true;
                 }
                 DestroyWindow(hwnd);
+                return 0;
+            case WM_NCDESTROY:
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 return 0;
             default:
                 break;
@@ -486,7 +510,7 @@ namespace ocapps::gui {
             if (!dlg) return;
             ps.hwnd = dlg;
             SetWindowLongPtrW(dlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&ps));
-            center_over_parent(dlg, st.main_hwnd, dlg_w, dlg_h);
+            win32::center_dialog(dlg, st.main_hwnd, dlg_w, dlg_h);
 
             RECT crc{};
             GetClientRect(dlg, &crc);
@@ -604,10 +628,15 @@ namespace ocapps::gui {
                             continue;
                         }
                         const model::Package& eff = resolved.effective;
+                        if (!utils::is_safe_id(eff.id)) {
+                            post_log(L"  Error: Unsafe package ID.");
+                            done_pl->had_error = true;
+                            continue;
+                        }
                         const std::filesystem::path dl_dir = ctx.cache_dir / "downloads";
                         std::error_code ec;
                         std::filesystem::create_directories(dl_dir, ec);
-                        const std::filesystem::path dest = dl_dir / (eff.id + ".download");
+                        const std::filesystem::path dest = dl_dir / installer::package_download_filename(eff);
 
                         net::DownloadOptions dl_opts;
                         dl_opts.insecure = settings.insecure;
@@ -630,8 +659,9 @@ namespace ocapps::gui {
                         }
                         if (!settings.skip_checksum && !eff.sha256.empty()) {
                             emit_stage(installer::Stage::Verifying, 0, 0);
-                            if (net::sha256_file(dest) != eff.sha256) {
-                                post_log(L"  Error: SHA-256 mismatch.");
+                            if (!utils::equals_ci(net::sha256_file(dest), eff.sha256)) {
+                                std::filesystem::remove(dest, ec);
+                                post_log(L"  Error: SHA-256 mismatch (file removed).");
                                 done_pl->had_error = true;
                                 continue;
                             }
@@ -649,12 +679,27 @@ namespace ocapps::gui {
                         iopts.download_dir = ctx.cache_dir / "downloads";
                         iopts.cancel = &ps.cancel;
                         iopts.on_progress = [&](installer::Stage s, uint64_t d, uint64_t t) { emit_stage(s, d, t); };
-                        iopts.on_cpu_warning = [target](std::string_view warn) -> bool {
-                            std::wstring w = i18n::utf8_to_wide(warn);
-                            return SendMessageW(target, WM_APP_INST_CPU_WARN, 0, reinterpret_cast<LPARAM>(&w)) != 0;
+                        iopts.on_cpu_warning = [target, &ps](std::string_view warn) -> bool {
+                            if (ps.cancel.load()) return false;
+                            CpuWarnReq req;
+                            req.text = i18n::utf8_to_wide(warn);
+                            if (!PostMessageW(target, WM_APP_INST_CPU_WARN, 0, reinterpret_cast<LPARAM>(&req))) {
+                                return false;
+                            }
+                            std::unique_lock<std::mutex> lk(req.mu);
+                            while (!req.answered && !ps.cancel.load()) {
+                                req.cv.wait_for(lk, std::chrono::milliseconds(100));
+                            }
+                            return req.answered && req.allow;
                         };
 
-                        const auto res = installer::install_package(pkg, worker_db, sys, iopts);
+                        installer::ActionResult res;
+                        try {
+                            res = installer::install_package(pkg, worker_db, sys, iopts);
+                        } catch (const std::exception& e) {
+                            res.ok = false;
+                            res.error = e.what();
+                        }
                         for (const auto& w : res.warnings) {
                             post_log(L"  Warning: " + i18n::utf8_to_wide(w));
                         }
@@ -678,14 +723,22 @@ namespace ocapps::gui {
 
             EnableWindow(st.main_hwnd, FALSE);
             MSG msg{};
-            while (!ps.done_loop && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            while (!ps.done_loop) {
+                const BOOL r = GetMessageW(&msg, nullptr, 0, 0);
+                if (r <= 0) {
+                    if (r == 0) PostQuitMessage(static_cast<int>(msg.wParam));
+                    break;
+                }
                 if (IsDialogMessageW(dlg, &msg)) continue;
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            ps.cancel.store(true);
             if (ps.worker.joinable()) {
-                ps.cancel.store(true);
                 ps.worker.join();
+            }
+            if (IsWindow(dlg)) {
+                DestroyWindow(dlg);
             }
             EnableWindow(st.main_hwnd, TRUE);
             SetForegroundWindow(st.main_hwnd);
@@ -701,8 +754,15 @@ namespace ocapps::gui {
         }
 
         const bool force = st.settings.force || force_override;
-        const auto plan = installer::build_install_plan(selected_pkgs, st.repos, st.state_db, st.sys, false, force, {},
-                                                        st.settings.preferred_arch);
+        installer::InstallPlan plan;
+        try {
+            plan = installer::build_install_plan(selected_pkgs, st.repos, st.state_db, st.sys, false, force, {},
+                                                 st.settings.preferred_arch);
+        } catch (const std::exception& e) {
+            MessageBoxW(st.main_hwnd, i18n::utf8_to_wide(e.what()).c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
+                        MB_ICONERROR | MB_OK);
+            return;
+        }
         if (!plan.errors.empty()) {
             std::wstring errs;
             for (const auto& e : plan.errors) {
@@ -720,16 +780,16 @@ namespace ocapps::gui {
         }
 
         bool silent_mode = st.settings.silent;
-        bool include_opt = false;
-        if (!show_confirm_dialog(st, plan, silent_mode, include_opt)) {
+        std::unordered_set<std::string> selected_opt_ids;
+        if (!show_confirm_dialog(st, plan, silent_mode, selected_opt_ids)) {
             return;
         }
 
-        const auto queue = plan.ordered_queue(true, include_opt);
+        const auto queue = plan.ordered_queue_selected(true, selected_opt_ids);
         if (queue.empty()) return;
         run_progress_dialog(st, queue, false, silent_mode);
         st.selected_keys.clear();
-        refresh_all_tabs(st);
+        refresh_all_tabs(st, true);
     }
 
     void run_download_flow(AppState& st, const std::vector<model::Package>& selected_pkgs) {

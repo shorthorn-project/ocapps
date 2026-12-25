@@ -65,7 +65,11 @@ namespace ocapps::cli {
                 parsed.yes = true;
             } else if (arg == "--force") {
                 parsed.force = true;
-            } else if (arg == "--arch" && i + 1 < argc) {
+            } else if (arg == "--arch") {
+                if (i + 1 >= argc) {
+                    parsed.parse_error = "Missing value for --arch";
+                    return parsed;
+                }
                 parsed.arch = model::parse_arch(argv[++i]);
             } else if (arg == "--insecure") {
                 parsed.insecure = true;
@@ -73,6 +77,9 @@ namespace ocapps::cli {
                 parsed.tui = true;
             } else if (arg == "--tray") {
                 parsed.tray = true;
+            } else {
+                parsed.parse_error = "Unknown argument: " + std::string(arg);
+                return parsed;
             }
         }
 

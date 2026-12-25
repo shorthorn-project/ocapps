@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include "ocapps/core/parser.hpp"
+#include "ocapps/core/repo.hpp"
 #include "ocapps/core/utils.hpp"
 #include "ocapps/core/version.hpp"
 #include "ocapps/gui/i18n.hpp"
@@ -33,51 +34,9 @@ namespace ocapps::repo_gui {
         constexpr wchar_t kDepDlgClass[] = L"OcappsRepoDepDlg";
         constexpr wchar_t kTomlClass[] = L"OcappsRepoTomlDlg";
 
-        bool is_app_themed() {
-            HMODULE uxt = LoadLibraryW(L"uxtheme.dll");
-            if (!uxt) return false;
-            using IsAppThemed_t = BOOL(WINAPI*)();
-            auto fn = reinterpret_cast<IsAppThemed_t>(reinterpret_cast<void*>(GetProcAddress(uxt, "IsAppThemed")));
-            const bool themed = fn ? (fn() != FALSE) : false;
-            FreeLibrary(uxt);
-            return themed;
-        }
-
-        COLORREF page_bg_color() {
-            static const bool themed = is_app_themed();
-            return GetSysColor(themed ? COLOR_WINDOW : COLOR_BTNFACE);
-        }
-
-        HBRUSH page_bg_brush() {
-            static const bool themed = is_app_themed();
-            return GetSysColorBrush(themed ? COLOR_WINDOW : COLOR_BTNFACE);
-        }
-
-        void exclude_opaque_children(HWND parent, HDC hdc) {
-            for (HWND ch = GetWindow(parent, GW_CHILD); ch; ch = GetWindow(ch, GW_HWNDNEXT)) {
-                if (!IsWindowVisible(ch)) continue;
-                wchar_t cls[32]{};
-                GetClassNameW(ch, cls, 32);
-                const DWORD style = static_cast<DWORD>(GetWindowLongW(ch, GWL_STYLE));
-                if (_wcsicmp(cls, L"Static") == 0) continue;
-                if (_wcsicmp(cls, L"SysTabControl32") == 0) continue;
-                if (_wcsicmp(cls, L"Button") == 0) {
-                    const DWORD btype = style & BS_TYPEMASK;
-                    if (btype == BS_GROUPBOX || btype == BS_AUTOCHECKBOX || btype == BS_CHECKBOX ||
-                        ((btype == BS_AUTORADIOBUTTON || btype == BS_RADIOBUTTON) && !(style & BS_PUSHLIKE))) {
-                        continue;
-                    }
-                }
-                RECT r{};
-                GetWindowRect(ch, &r);
-                MapWindowPoints(nullptr, parent, reinterpret_cast<LPPOINT>(&r), 2);
-                if (_wcsicmp(cls, L"ComboBox") == 0) {
-                    const int bar_h = static_cast<int>(SendMessageW(ch, CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0)) + 6;
-                    r.bottom = r.top + std::max(20, bar_h);
-                }
-                ExcludeClipRect(hdc, r.left, r.top, r.right, r.bottom);
-            }
-        }
+        using ocapps::gui::win32::exclude_opaque_children;
+        using ocapps::gui::win32::page_bg_brush;
+        using ocapps::gui::win32::page_bg_color;
 
         struct PromptState {
             bool two_fields = false;
@@ -330,7 +289,7 @@ namespace ocapps::repo_gui {
                 }
                 case WM_COMMAND:
                     if (LOWORD(wp) == 102 && st) {
-                        copy_text_to_clipboard(hwnd, st->content);
+                        gui::win32::copy_to_clipboard(hwnd, st->content);
                         return 0;
                     }
                     if (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL) {
@@ -585,11 +544,12 @@ namespace ocapps::repo_gui {
                     wchar_t path_buf[MAX_PATH * 2]{};
                     if (DragQueryFileW(hdrop, 0, path_buf, static_cast<UINT>(std::size(path_buf))) > 0) {
                         const fs::path dropped(path_buf);
-                        if (fs::is_directory(dropped) && fs::exists(dropped / "index.toml")) {
+                        std::error_code drop_ec;
+                        if (fs::is_directory(dropped, drop_ec) && fs::exists(dropped / "index.toml", drop_ec)) {
                             if (maybe_confirm_unsaved_pkg(*app)) {
                                 app->open_repo(dropped);
                             }
-                        } else if (dropped.filename() == "index.toml" && fs::is_regular_file(dropped)) {
+                        } else if (dropped.filename() == "index.toml" && fs::is_regular_file(dropped, drop_ec)) {
                             if (maybe_confirm_unsaved_pkg(*app)) {
                                 app->open_repo(dropped.parent_path());
                             }
@@ -653,11 +613,12 @@ namespace ocapps::repo_gui {
                             MessageBoxW(hwnd, tr(IDS_MSG_NO_REPO_OPEN).c_str(), tr(IDS_APP_TITLE).c_str(), MB_ICONINFORMATION);
                             return 0;
                         }
-                        app->reindex_repo(true);
-                        refresh_repository_view(*app);
-                        refresh_packages_tree(*app);
-                        app->update_title();
-                        app->update_status_bar(tr_fmt(IDS_SB_REINDEXED, {std::to_wstring(app->index.revision)}));
+                        if (app->reindex_repo(true)) {
+                            if (app->active_tab == 2) refresh_repository_view(*app);
+                            refresh_packages_tree(*app);
+                            app->update_title();
+                            app->update_status_bar(tr_fmt(IDS_SB_REINDEXED, {std::to_wstring(app->index.revision)}));
+                        }
                         return 0;
                     }
                     if (id == IDM_FILE_EXIT) {
@@ -676,6 +637,7 @@ namespace ocapps::repo_gui {
                     }
                     if (id == IDM_ACT_DUP_PKG) {
                         if (app->repo_loaded && app->has_edit_pkg && !app->sel_cat_id.empty()) {
+                            pull_ui_into_edit_pkg(*app);
                             std::wstring new_id = utf8_to_wide(app->edit_pkg.id + "-copy");
                             if (prompt_one_field_dialog(hwnd, tr(IDS_MENU_ACT_DUP_PKG), tr(IDS_LBL_ID), new_id)) {
                                 const std::string uid = trim_copy(wide_to_utf8(new_id));
@@ -692,10 +654,11 @@ namespace ocapps::repo_gui {
                                     model::Package dup = app->edit_pkg;
                                     dup.id = uid;
                                     app->categories[static_cast<size_t>(cidx)].packages.push_back(std::move(dup));
-                                    app->save_category_and_reindex(static_cast<size_t>(cidx));
-                                    refresh_packages_tree(*app);
-                                    refresh_repository_view(*app);
-                                    load_package_into_editor(*app, app->sel_cat_id, uid);
+                                    if (app->save_category_and_reindex(static_cast<size_t>(cidx))) {
+                                        refresh_packages_tree(*app);
+                                        if (app->active_tab == 2) refresh_repository_view(*app);
+                                        load_package_into_editor(*app, app->sel_cat_id, uid);
+                                    }
                                 }
                             }
                         }
@@ -768,13 +731,7 @@ namespace ocapps::repo_gui {
                     return 0;
                 case WM_DESTROY:
                     if (app) {
-                        app->fetch_cancel.store(true);
-                        app->oca_latest_cancel.store(true);
-                        app->verify_cancel.store(true);
-                        if (app->fetch_thread.joinable()) app->fetch_thread.join();
-                        if (app->oca_latest_thread.joinable()) app->oca_latest_thread.join();
-                        if (app->insp_thread.joinable()) app->insp_thread.join();
-                        if (app->verify_thread.joinable()) app->verify_thread.join();
+                        app->cancel_all_workers();
                         if (app->pkg_icon_bmp) DeleteObject(app->pkg_icon_bmp);
                         if (app->ss_preview_bmp) DeleteObject(app->ss_preview_bmp);
                         if (app->insp_icon_bmp) DeleteObject(app->insp_icon_bmp);
@@ -854,46 +811,25 @@ namespace ocapps::repo_gui {
     HICON create_hicon_from_rgba(const icon_extract::RgbaBitmap& bmp, int size) {
         HBITMAP color = create_checker_dib(bmp, size, size, false, GetSysColor(COLOR_WINDOW));
         if (!color) return nullptr;
-        HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
-        ICONINFO ii{};
-        ii.fIcon = TRUE;
-        ii.hbmColor = color;
-        ii.hbmMask = mask;
-        HICON hico = CreateIconIndirect(&ii);
+        const size_t mask_stride = ((static_cast<size_t>(size) + 15u) / 16u) * 2u;
+        std::vector<uint8_t> zero_mask(mask_stride * static_cast<size_t>(size), 0u);
+        HBITMAP mask = CreateBitmap(size, size, 1, 1, zero_mask.data());
+        HICON hico = nullptr;
+        if (mask) {
+            ICONINFO ii{};
+            ii.fIcon = TRUE;
+            ii.hbmColor = color;
+            ii.hbmMask = mask;
+            hico = CreateIconIndirect(&ii);
+            DeleteObject(mask);
+        }
         DeleteObject(color);
-        DeleteObject(mask);
         return hico;
     }
 
     std::wstring format_bytes_human(int64_t bytes) {
         if (bytes < 0) return L"-";
-        wchar_t buf[64]{};
-        if (bytes >= 1024ll * 1024ll) {
-            std::swprintf(buf, 64, L"%.2f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
-        } else if (bytes >= 1024ll) {
-            std::swprintf(buf, 64, L"%.1f KB", static_cast<double>(bytes) / 1024.0);
-        } else {
-            std::swprintf(buf, 64, L"%lld B", static_cast<long long>(bytes));
-        }
-        return buf;
-    }
-
-    std::wstring cpu_human_name(model::CpuLevel cpu) {
-        switch (cpu) {
-            case model::CpuLevel::Auto:     return L"Auto";
-            case model::CpuLevel::I586:     return L"Pentium (i586)";
-            case model::CpuLevel::Pentium2: return L"Pentium II";
-            case model::CpuLevel::Mmx:      return L"MMX";
-            case model::CpuLevel::Sse:      return L"SSE";
-            case model::CpuLevel::Sse2:     return L"SSE2";
-            case model::CpuLevel::Sse3:     return L"SSE3";
-            case model::CpuLevel::Ssse3:    return L"SSSE3";
-            case model::CpuLevel::Sse4_1:   return L"SSE 4.1";
-            case model::CpuLevel::Sse4_2:   return L"SSE 4.2";
-            case model::CpuLevel::Avx:      return L"AVX";
-            case model::CpuLevel::Avx2:     return L"AVX2";
-        }
-        return L"Auto";
+        return gui::win32::format_bytes(static_cast<uint64_t>(bytes));
     }
 
     std::string trim_copy(std::string_view s) {
@@ -911,19 +847,6 @@ namespace ocapps::repo_gui {
         return true;
     }
 
-    std::vector<std::string> split_csv(std::string_view raw) {
-        std::vector<std::string> out;
-        size_t pos = 0;
-        while (pos <= raw.size()) {
-            const size_t comma = raw.find(',', pos);
-            std::string item = trim_copy(comma == std::string_view::npos ? raw.substr(pos) : raw.substr(pos, comma - pos));
-            if (!item.empty()) out.push_back(std::move(item));
-            if (comma == std::string_view::npos) break;
-            pos = comma + 1;
-        }
-        return out;
-    }
-
     std::string join_csv(const std::vector<std::string>& items) {
         std::string out;
         for (size_t i = 0; i < items.size(); ++i) {
@@ -931,45 +854,6 @@ namespace ocapps::repo_gui {
             out += items[i];
         }
         return out;
-    }
-
-    std::string deps_to_csv(const std::vector<model::DepSpec>& deps) {
-        std::string out;
-        for (size_t i = 0; i < deps.size(); ++i) {
-            if (i > 0) out += ", ";
-            out += deps[i].id;
-            if (!deps[i].constraint.empty()) {
-                out += " ";
-                out += deps[i].constraint;
-            }
-        }
-        return out;
-    }
-
-    std::vector<model::DepSpec> csv_to_deps(std::string_view raw) {
-        std::vector<model::DepSpec> out;
-        for (const auto& s : split_csv(raw)) {
-            out.push_back(version::parse_dep_spec(s));
-        }
-        return out;
-    }
-
-    void copy_text_to_clipboard(HWND owner, const std::wstring& text) {
-        if (!OpenClipboard(owner)) return;
-        EmptyClipboard();
-        const size_t bytes = (text.size() + 1u) * sizeof(wchar_t);
-        HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-        if (hmem) {
-            void* ptr = GlobalLock(hmem);
-            if (ptr) {
-                std::memcpy(ptr, text.c_str(), bytes);
-                GlobalUnlock(hmem);
-                SetClipboardData(CF_UNICODETEXT, hmem);
-            } else {
-                GlobalFree(hmem);
-            }
-        }
-        CloseClipboard();
     }
 
     bool browse_folder_dialog(HWND owner, const std::wstring& title, std::filesystem::path& out) {
@@ -1215,12 +1099,47 @@ namespace ocapps::repo_gui {
         rebuild_menu();
     }
 
+    void RepoApp::cancel_all_workers() {
+        ++fetch_gen;
+        ++oca_latest_gen;
+        ++insp_gen;
+        ++verify_gen;
+        fetch_cancel.store(true);
+        oca_latest_cancel.store(true);
+        verify_cancel.store(true);
+        if (fetch_thread.joinable()) fetch_thread.join();
+        if (oca_latest_thread.joinable()) oca_latest_thread.join();
+        if (insp_thread.joinable()) insp_thread.join();
+        if (verify_thread.joinable()) verify_thread.join();
+        fetch_running.store(false);
+        oca_latest_running.store(false);
+        insp_running.store(false);
+        verify_running.store(false);
+        oca_select_latest_pending = false;
+        if (page_packages) {
+            SetDlgItemTextW(page_packages, IDC_BLD_BTN_FETCH, tr(IDS_BTN_FETCH_INSPECT).c_str());
+            EnableWindow(GetDlgItem(page_packages, IDC_DEP_BTN_LATEST), TRUE);
+        }
+        if (page_repository) {
+            SetDlgItemTextW(page_repository, IDC_REPO_BTN_VERIFY, tr(IDS_BTN_VERIFY_URLS).c_str());
+        }
+    }
+
+    void RepoApp::reset_tree_icon_cache() {
+        tree_icon_cache.clear();
+        if (tree_icons) {
+            while (ImageList_GetImageCount(tree_icons) > 2) {
+                ImageList_Remove(tree_icons, 2);
+            }
+        }
+    }
+
     bool RepoApp::open_repo(const fs::path& dir) {
         std::error_code abs_ec;
         const fs::path abs_dir = fs::absolute(dir, abs_ec);
         const fs::path target_dir = abs_ec ? dir : abs_dir;
         const fs::path index_path = target_dir / "index.toml";
-        if (!fs::exists(index_path)) {
+        if (!fs::exists(index_path, abs_ec)) {
             MessageBoxW(hwnd, tr(IDS_MSG_OPEN_REPO_HINT).c_str(), tr(IDS_APP_TITLE).c_str(), MB_ICONWARNING);
             return false;
         }
@@ -1228,9 +1147,10 @@ namespace ocapps::repo_gui {
             model::RepoIndex idx = parser::parse_index_file(index_path);
             std::vector<model::Category> cats;
             for (const auto& ref : idx.categories) {
-                const fs::path cp = target_dir / ref.file;
-                if (fs::exists(cp)) {
-                    cats.push_back(parser::parse_category_file(ref.id, cp));
+                const auto cp_opt = utils::safe_join_under(target_dir, ref.file);
+                std::error_code ec;
+                if (cp_opt && fs::exists(*cp_opt, ec)) {
+                    cats.push_back(parser::parse_category_file(ref.id, *cp_opt));
                 } else {
                     model::Category empty_cat;
                     empty_cat.id = ref.id;
@@ -1238,6 +1158,8 @@ namespace ocapps::repo_gui {
                     cats.push_back(std::move(empty_cat));
                 }
             }
+            cancel_all_workers();
+            reset_tree_icon_cache();
             repo_dir = target_dir;
             index = std::move(idx);
             categories = std::move(cats);
@@ -1249,7 +1171,7 @@ namespace ocapps::repo_gui {
             verify_rows.clear();
             add_recent_repo(target_dir);
             refresh_packages_tree(*this);
-            refresh_repository_view(*this);
+            if (active_tab == 2) refresh_repository_view(*this);
             update_title();
             update_status_bar(tr(IDS_SB_READY));
             return true;
@@ -1277,34 +1199,30 @@ namespace ocapps::repo_gui {
 
     bool RepoApp::reindex_repo(bool force_bump) {
         if (!repo_loaded) return false;
-        const std::string now = utils::utc_now_iso8601();
-        bool changed = force_bump;
-        for (auto& ref : index.categories) {
-            const fs::path cp = repo_dir / ref.file;
-            if (!fs::exists(cp)) continue;
-            const std::string sha = net::sha256_file(cp);
-            if (sha != ref.sha256) {
-                ref.sha256 = sha;
-                ref.updated_at = now;
-                changed = true;
-            }
+        try {
+            return repo::reindex_repo(repo_dir, index, force_bump);
+        } catch (const std::exception& e) {
+            MessageBoxW(hwnd, utf8_to_wide(e.what()).c_str(), tr(IDS_APP_TITLE).c_str(), MB_ICONERROR);
+            return false;
         }
-        if (changed) {
-            index.revision = std::max<int64_t>(1, index.revision + 1);
-            index.updated_at = now;
-            parser::write_file_atomic(repo_dir / "index.toml", parser::serialize_index(index));
-        }
-        return changed;
     }
 
     bool RepoApp::save_category_and_reindex(size_t cat_idx) {
         if (!repo_loaded || cat_idx >= categories.size() || cat_idx >= index.categories.size()) return false;
-        const std::string now = utils::utc_now_iso8601();
-        categories[cat_idx].updated_at = now;
-        const fs::path cp = repo_dir / index.categories[cat_idx].file;
-        parser::write_file_atomic(cp, parser::serialize_category(categories[cat_idx]));
-        reindex_repo(true);
-        return true;
+        try {
+            const auto cp_opt = utils::safe_join_under(repo_dir, index.categories[cat_idx].file);
+            if (!cp_opt) {
+                MessageBoxW(hwnd, L"Unsafe category file path.", tr(IDS_APP_TITLE).c_str(), MB_ICONERROR);
+                return false;
+            }
+            const std::string now = utils::utc_now_iso8601();
+            categories[cat_idx].updated_at = now;
+            parser::write_file_atomic(*cp_opt, parser::serialize_category(categories[cat_idx]));
+            return reindex_repo(true);
+        } catch (const std::exception& e) {
+            MessageBoxW(hwnd, utf8_to_wide(e.what()).c_str(), tr(IDS_APP_TITLE).c_str(), MB_ICONERROR);
+            return false;
+        }
     }
 
     int RepoApp::find_category_index(const std::string& cat_id) const {

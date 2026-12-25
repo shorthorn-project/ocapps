@@ -80,7 +80,6 @@ BEGIN
     IDS_LBL_MIN_OCA             "Min OCA Version:"
     IDS_LBL_REQ_DEPS            "Required Dependencies:"
     IDS_LBL_OPT_DEPS            "Optional Dependencies:"
-    IDS_HINT_DEPS_CSV           "Comma-separated specs, e.g.: vcredist >= 14.0, dxweb"
     IDS_LBL_INST_SPOOF          "Installer Spoof:"
     IDS_LBL_RUN_SPOOF           "Runtime Spoof:"
     IDS_CHK_WINED3D             "Enable WineD3D"

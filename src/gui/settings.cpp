@@ -46,13 +46,14 @@ namespace ocapps::gui {
             return out;
         }
 
-        void write_dword(HKEY key, const wchar_t* name, DWORD val) {
-            RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&val), sizeof(DWORD));
+        bool write_dword(HKEY key, const wchar_t* name, DWORD val) {
+            return RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&val), sizeof(DWORD)) ==
+                ERROR_SUCCESS;
         }
 
-        void write_str(HKEY key, const wchar_t* name, const wchar_t* val) {
+        bool write_str(HKEY key, const wchar_t* name, const wchar_t* val) {
             const DWORD bytes = static_cast<DWORD>((wcslen(val) + 1) * sizeof(wchar_t));
-            RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(val), bytes);
+            return RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(val), bytes) == ERROR_SUCCESS;
         }
 
     } // namespace
@@ -109,39 +110,41 @@ namespace ocapps::gui {
             return false;
         }
 
-        write_dword(key, L"Language", static_cast<DWORD>(s.language));
+        bool ok = true;
+        ok = write_dword(key, L"Language", static_cast<DWORD>(s.language)) && ok;
         const wchar_t* arch_w = L"auto";
         if (s.preferred_arch == model::Arch::X86) arch_w = L"x86";
         else if (s.preferred_arch == model::Arch::X64) arch_w = L"x64";
-        write_str(key, L"Arch", arch_w);
+        ok = write_str(key, L"Arch", arch_w) && ok;
 
-        write_dword(key, L"AutoSyncOnStart", s.auto_sync_on_start ? 1u : 0u);
-        write_dword(key, L"Silent", s.silent ? 1u : 0u);
-        write_dword(key, L"NoRestart", s.norestart ? 1u : 0u);
-        write_dword(key, L"Force", s.force ? 1u : 0u);
-        write_dword(key, L"SkipChecksum", s.skip_checksum ? 1u : 0u);
-        write_dword(key, L"Insecure", s.insecure ? 1u : 0u);
-        write_dword(key, L"HideIncompatible", s.hide_incompatible ? 1u : 0u);
-        write_dword(key, L"MinimizeToTray", s.minimize_to_tray ? 1u : 0u);
-        write_dword(key, L"NotifyAppUpdates", s.notify_app_updates ? 1u : 0u);
-        write_dword(key, L"NotifyOcaUpdates", s.notify_oca_updates ? 1u : 0u);
-        write_str(key, L"OcaChannel", (s.oca_channel == oca_releases::Channel::Canary) ? L"canary" : L"stable");
-        write_dword(key, L"CheckIntervalHours", static_cast<DWORD>(s.check_interval_hours));
+        ok = write_dword(key, L"AutoSyncOnStart", s.auto_sync_on_start ? 1u : 0u) && ok;
+        ok = write_dword(key, L"Silent", s.silent ? 1u : 0u) && ok;
+        ok = write_dword(key, L"NoRestart", s.norestart ? 1u : 0u) && ok;
+        ok = write_dword(key, L"Force", s.force ? 1u : 0u) && ok;
+        ok = write_dword(key, L"SkipChecksum", s.skip_checksum ? 1u : 0u) && ok;
+        ok = write_dword(key, L"Insecure", s.insecure ? 1u : 0u) && ok;
+        ok = write_dword(key, L"HideIncompatible", s.hide_incompatible ? 1u : 0u) && ok;
+        ok = write_dword(key, L"MinimizeToTray", s.minimize_to_tray ? 1u : 0u) && ok;
+        ok = write_dword(key, L"NotifyAppUpdates", s.notify_app_updates ? 1u : 0u) && ok;
+        ok = write_dword(key, L"NotifyOcaUpdates", s.notify_oca_updates ? 1u : 0u) && ok;
+        ok = write_str(key, L"OcaChannel", (s.oca_channel == oca_releases::Channel::Canary) ? L"canary" : L"stable") &&
+            ok;
+        ok = write_dword(key, L"CheckIntervalHours", static_cast<DWORD>(s.check_interval_hours)) && ok;
         std::wstring lo(s.last_notified_oca.begin(), s.last_notified_oca.end());
         std::wstring la(s.last_notified_apps.begin(), s.last_notified_apps.end());
-        write_str(key, L"LastNotifiedOca", lo.c_str());
-        write_str(key, L"LastNotifiedApps", la.c_str());
+        ok = write_str(key, L"LastNotifiedOca", lo.c_str()) && ok;
+        ok = write_str(key, L"LastNotifiedApps", la.c_str()) && ok;
 
-        if (s.win_x != CW_USEDEFAULT) write_dword(key, L"WindowX", static_cast<DWORD>(s.win_x));
-        if (s.win_y != CW_USEDEFAULT) write_dword(key, L"WindowY", static_cast<DWORD>(s.win_y));
-        write_dword(key, L"WindowW", static_cast<DWORD>(s.win_w));
-        write_dword(key, L"WindowH", static_cast<DWORD>(s.win_h));
-        write_dword(key, L"TreeW", static_cast<DWORD>(s.tree_w));
-        write_dword(key, L"CatalogTiles", s.catalog_tiles ? 1u : 0u);
-        write_dword(key, L"Maximized", s.maximized ? 1u : 0u);
+        if (s.win_x != CW_USEDEFAULT) ok = write_dword(key, L"WindowX", static_cast<DWORD>(s.win_x)) && ok;
+        if (s.win_y != CW_USEDEFAULT) ok = write_dword(key, L"WindowY", static_cast<DWORD>(s.win_y)) && ok;
+        ok = write_dword(key, L"WindowW", static_cast<DWORD>(s.win_w)) && ok;
+        ok = write_dword(key, L"WindowH", static_cast<DWORD>(s.win_h)) && ok;
+        ok = write_dword(key, L"TreeW", static_cast<DWORD>(s.tree_w)) && ok;
+        ok = write_dword(key, L"CatalogTiles", s.catalog_tiles ? 1u : 0u) && ok;
+        ok = write_dword(key, L"Maximized", s.maximized ? 1u : 0u) && ok;
 
         RegCloseKey(key);
-        return true;
+        return ok;
     }
 
     bool is_autostart_enabled() {

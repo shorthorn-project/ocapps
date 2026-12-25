@@ -78,7 +78,6 @@
 #define IDS_LBL_MIN_OCA             210
 #define IDS_LBL_REQ_DEPS            211
 #define IDS_LBL_OPT_DEPS            212
-#define IDS_HINT_DEPS_CSV           213
 #define IDS_LBL_INST_SPOOF          214
 #define IDS_LBL_RUN_SPOOF           215
 #define IDS_CHK_WINED3D             216

@@ -10,7 +10,6 @@ namespace ocapps::oca {
 
     struct UninstallEntry {
         std::string key_name;
-        std::string display_name;
         std::string install_location;
         std::string uninstall_string;
     };

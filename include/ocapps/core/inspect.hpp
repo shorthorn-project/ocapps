@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 #include "ocapps/core/model.hpp"
@@ -22,7 +23,8 @@ namespace ocapps::inspect {
     };
 
     BinaryReport inspect_pe_buffer(const uint8_t* data, size_t size);
-    BinaryReport inspect_pe(const std::filesystem::path& path);
+    BinaryReport inspect_pe(const std::filesystem::path& path,
+                            std::optional<pe::InstallerType> predetected_type = std::nullopt);
     BinaryReport inspect_zip(const std::filesystem::path& zip_path);
     BinaryReport inspect_path(const std::filesystem::path& path);
 

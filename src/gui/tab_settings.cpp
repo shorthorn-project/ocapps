@@ -21,12 +21,15 @@ namespace ocapps::gui {
             CacheStats out;
             std::error_code ec;
             if (!fs::exists(dir, ec)) return out;
-            for (const auto& entry : fs::recursive_directory_iterator(dir, ec)) {
-                if (ec) break;
-                if (!entry.is_regular_file(ec)) continue;
-                const uint64_t sz = entry.file_size(ec);
+            for (auto it = fs::recursive_directory_iterator(
+                     dir, fs::directory_options::skip_permission_denied, ec);
+                 !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                std::error_code item_ec;
+                if (!it->is_regular_file(item_ec) || item_ec) continue;
+                const uint64_t sz = it->file_size(item_ec);
+                if (item_ec) continue;
                 out.total_bytes += sz;
-                if (entry.path().extension() == ".part") {
+                if (it->path().extension() == ".part") {
                     out.part_bytes += sz;
                     ++out.part_count;
                 }
@@ -159,7 +162,7 @@ namespace ocapps::gui {
         const int bot_y = h - pad - bot_h;
         const int cache_h = 92;
         const int y_cache = bot_y - 6 - cache_h;
-        const int mid_h = std::max(178, y_cache - y_mid - 6);
+        const int mid_h = std::max(198, y_cache - y_mid - 6);
 
         const int left_x = pad;
         const int right_x = pad + half_w + 8;
@@ -376,19 +379,33 @@ namespace ocapps::gui {
         }
         case IDC_SET_CACHE_CLR: {
             std::error_code ec;
-            if (fs::exists(dl_dir, ec)) fs::remove_all(dl_dir, ec);
+            if (fs::exists(dl_dir, ec)) {
+                fs::remove_all(dl_dir, ec);
+                if (ec) {
+                    MessageBoxW(st.main_hwnd, i18n::utf8_to_wide(ec.message()).c_str(),
+                                i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONWARNING | MB_OK);
+                }
+            }
             settings_refresh(st);
             return true;
         }
         case IDC_SET_PART_CLR: {
             std::error_code ec;
+            std::string first_err;
             if (fs::exists(dl_dir, ec)) {
-                for (const auto& entry : fs::recursive_directory_iterator(dl_dir, ec)) {
-                    if (ec) break;
-                    if (entry.is_regular_file(ec) && entry.path().extension() == ".part") {
-                        fs::remove(entry.path(), ec);
+                for (auto it = fs::recursive_directory_iterator(
+                         dl_dir, fs::directory_options::skip_permission_denied, ec);
+                     !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                    std::error_code item_ec;
+                    if (it->is_regular_file(item_ec) && !item_ec && it->path().extension() == ".part") {
+                        fs::remove(it->path(), item_ec);
+                        if (item_ec && first_err.empty()) first_err = item_ec.message();
                     }
                 }
+            }
+            if (!first_err.empty()) {
+                MessageBoxW(st.main_hwnd, i18n::utf8_to_wide(first_err).c_str(), i18n::tr(IDS_APP_TITLE).c_str(),
+                            MB_ICONWARNING | MB_OK);
             }
             settings_refresh(st);
             return true;
@@ -407,14 +424,19 @@ namespace ocapps::gui {
             st.settings.win_h = wh;
             st.settings.tree_w = tw;
             st.settings.maximized = maxd;
-            set_autostart_enabled(false);
+            const bool auto_ok = set_autostart_enabled(false);
             tray_remove(st);
             i18n::set_language(0);
-            save_settings(st.settings);
+            const bool saved_ok = save_settings(st.settings);
             update_periodic_timer(st);
             retranslate_all(st);
-            SendMessageW(st.status_hwnd, SB_SETTEXTW, 0,
-                         reinterpret_cast<LPARAM>(i18n::tr(IDS_SETTINGS_SAVED).c_str()));
+            if (!auto_ok || !saved_ok) {
+                MessageBoxW(st.main_hwnd, L"Failed to save some settings to Windows registry.",
+                            i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONWARNING | MB_OK);
+            } else {
+                SendMessageW(st.status_hwnd, SB_SETTEXTW, 0,
+                             reinterpret_cast<LPARAM>(i18n::tr(IDS_SETTINGS_SAVED).c_str()));
+            }
             return true;
         }
         case IDC_SET_APPLY: {
@@ -458,24 +480,29 @@ namespace ocapps::gui {
                 (SendMessageW(GetDlgItem(p, IDC_SET_SKIP_SHA), BM_GETCHECK, 0, 0) == BST_CHECKED);
             st.settings.insecure = (SendMessageW(GetDlgItem(p, IDC_SET_INSECURE), BM_GETCHECK, 0, 0) == BST_CHECKED);
 
-            set_autostart_enabled(st.settings.start_with_windows);
+            const bool auto_ok = set_autostart_enabled(st.settings.start_with_windows);
             if (st.settings.minimize_to_tray || st.settings.start_with_windows) {
                 tray_ensure(st);
             } else {
                 tray_remove(st);
             }
 
-            save_settings(st.settings);
+            const bool saved_ok = save_settings(st.settings);
             update_periodic_timer(st);
             if (lang_changed) {
                 i18n::set_language(st.settings.language);
                 retranslate_all(st);
             } else {
                 sync_menu_checks(st);
-                refresh_all_tabs(st);
+                refresh_all_tabs(st, false);
             }
-            SendMessageW(st.status_hwnd, SB_SETTEXTW, 0,
-                         reinterpret_cast<LPARAM>(i18n::tr(IDS_SETTINGS_SAVED).c_str()));
+            if (!auto_ok || !saved_ok) {
+                MessageBoxW(st.main_hwnd, L"Failed to save some settings to Windows registry.",
+                            i18n::tr(IDS_APP_TITLE).c_str(), MB_ICONWARNING | MB_OK);
+            } else {
+                SendMessageW(st.status_hwnd, SB_SETTEXTW, 0,
+                             reinterpret_cast<LPARAM>(i18n::tr(IDS_SETTINGS_SAVED).c_str()));
+            }
             return true;
         }
         default:

@@ -28,7 +28,6 @@ namespace ocapps::oca_releases {
         std::string published_at;
         std::string html_url;
         std::string body_markdown;
-        bool prerelease = false;
         std::vector<Asset> assets;
     };
 
@@ -43,7 +42,6 @@ namespace ocapps::oca_releases {
 
     struct FetchResult {
         bool ok = false;
-        bool from_cache = false;
         bool not_modified = false;
         bool cancelled = false;
         std::vector<Release> releases;

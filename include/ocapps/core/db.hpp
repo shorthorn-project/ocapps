@@ -30,6 +30,7 @@ namespace ocapps::db {
         std::filesystem::path db_path_;
         std::map<std::string, model::InstalledApp> cache_;
         std::string last_error_;
+        bool load_failed_ = false;
     };
 
 } // namespace ocapps::db

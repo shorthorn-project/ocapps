@@ -11,14 +11,15 @@
 #include "ocapps/core/net.hpp"
 #include "ocapps/core/parser.hpp"
 #include "ocapps/core/pe.hpp"
+#include "ocapps/core/repo.hpp"
 #include "ocapps/core/utils.hpp"
 #include "ocapps/core/version.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
-#include <cstdio>
 #include "ocapps/gui/i18n.hpp"
+#include "ocapps/gui/win32_util.hpp"
 #include "ocapps/repo_gui/app.hpp"
 #endif
 
@@ -65,29 +66,10 @@ namespace {
     }
 
     bool reindex_repo(const fs::path& dir, bool force_bump) {
-        const fs::path index_path = dir / "index.toml";
-        model::RepoIndex index = parser::parse_index_file(index_path);
-        const std::string now = utils::utc_now_iso8601();
-        bool changed = force_bump;
-
-        for (auto& ref : index.categories) {
-            const fs::path cat_path = dir / ref.file;
-            if (!fs::exists(cat_path)) {
-                std::cerr << "Warning: category file missing: " << cat_path.string() << "\n";
-                continue;
-            }
-            const std::string sha = net::sha256_file(cat_path);
-            if (sha != ref.sha256) {
-                ref.sha256 = sha;
-                ref.updated_at = now;
-                changed = true;
-            }
-        }
-
-        if (changed) {
-            index.revision = std::max<int64_t>(1, index.revision + 1);
-            index.updated_at = now;
-            parser::write_file_atomic(index_path, parser::serialize_index(index));
+        std::vector<std::string> missing;
+        const bool changed = repo::reindex_repo(dir, force_bump, nullptr, &missing);
+        for (const auto& m : missing) {
+            std::cerr << "Warning: category file missing: " << m << "\n";
         }
         return changed;
     }
@@ -431,9 +413,12 @@ namespace {
 
         if (target_arch == model::Arch::X86 || target_arch == model::Arch::X64) {
             if (!target->has_arch_variants() && !target->url.empty()) {
-                const model::Arch old_arch = (target->requires_sys.arch != model::Arch::Any)
-                    ? target->requires_sys.arch
-                    : (target_arch == model::Arch::X64 ? model::Arch::X86 : model::Arch::X64);
+                model::Arch old_arch = target->requires_sys.arch;
+                if (old_arch == model::Arch::Any) {
+                    old_arch = (action == "edit")
+                        ? target_arch
+                        : (target_arch == model::Arch::X64 ? model::Arch::X86 : model::Arch::X64);
+                }
                 model::PackageVariant migrated;
                 migrated.url = std::move(target->url);
                 migrated.sha256 = std::move(target->sha256);
@@ -446,6 +431,15 @@ namespace {
                 migrated.deps = std::move(target->deps);
                 migrated.optional_deps = std::move(target->optional_deps);
                 migrated.oca_targets = std::move(target->oca.targets);
+                target->url.clear();
+                target->sha256.clear();
+                target->options.clear();
+                target->install_dir.clear();
+                target->detect_reg.clear();
+                target->detect_file.clear();
+                target->deps.clear();
+                target->optional_deps.clear();
+                target->oca.targets.clear();
                 target->type = model::PackageType::Auto;
                 target->requires_sys.min_cpu = model::CpuLevel::Auto;
                 if (old_arch == model::Arch::X64) target->arch_x64 = std::move(migrated);
@@ -579,38 +573,6 @@ namespace {
         return 0;
     }
 
-#ifdef _WIN32
-    void attach_parent_console_if_needed() {
-        const HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);
-        const DWORD out_type = (h_out && h_out != INVALID_HANDLE_VALUE) ? GetFileType(h_out) : FILE_TYPE_UNKNOWN;
-        const bool redirected = (out_type == FILE_TYPE_PIPE || out_type == FILE_TYPE_DISK);
-        if (!redirected) {
-            HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
-            using AttachFn = BOOL(WINAPI*)(DWORD);
-            auto attach_fn = k32 ? reinterpret_cast<AttachFn>(
-                                       reinterpret_cast<void*>(GetProcAddress(k32, "AttachConsole")))
-                                 : nullptr;
-            constexpr DWORD kAttachParent = static_cast<DWORD>(-1);
-            if (!attach_fn || !attach_fn(kAttachParent)) {
-                AllocConsole();
-            }
-            HANDLE con_out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                         nullptr, OPEN_EXISTING, 0, nullptr);
-            if (con_out != INVALID_HANDLE_VALUE) {
-                SetStdHandle(STD_OUTPUT_HANDLE, con_out);
-                SetStdHandle(STD_ERROR_HANDLE, con_out);
-            }
-            std::FILE* fp = std::freopen("CONOUT$", "w", stdout);
-            (void)fp;
-            fp = std::freopen("CONOUT$", "w", stderr);
-            (void)fp;
-        }
-        std::ios::sync_with_stdio(true);
-        std::cout.clear();
-        std::cerr.clear();
-    }
-#endif
-
     int run_repo_cli(int argc, char* argv[]) {
         try {
             if (argc < 2) {
@@ -686,7 +648,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         }
     }
 
-    attach_parent_console_if_needed();
+    ocapps::gui::win32::attach_cli_console();
     return run_repo_cli(static_cast<int>(argv_ptrs.size()), argv_ptrs.data());
 }
 #else

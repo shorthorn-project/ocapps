@@ -6,10 +6,13 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 
+#include "ocapps/core/image.hpp"
 #include "ocapps/core/oca_releases.hpp"
 #include "ocapps/core/parser.hpp"
 #include "ocapps/core/utils.hpp"
+#include "ocapps/core/version.hpp"
 #include "ocapps/gui/i18n.hpp"
 #include "../../resources/repo_resource.h"
 
@@ -133,15 +136,29 @@ namespace ocapps::repo_gui {
         }
 
         void start_fetch_oca_versions(RepoApp& app, bool select_latest, bool force_refresh) {
-            if (app.oca_latest_running.load()) return;
+            if (app.oca_latest_running.load()) {
+                if (select_latest && app.has_edit_pkg) {
+                    app.oca_select_latest_pending = true;
+                    app.oca_pending_cat = app.sel_cat_id;
+                    app.oca_pending_pkg = app.sel_pkg_id;
+                    EnableWindow(GetDlgItem(app.page_packages, IDC_DEP_BTN_LATEST), FALSE);
+                }
+                return;
+            }
             if (app.oca_latest_thread.joinable()) app.oca_latest_thread.join();
             app.oca_latest_cancel.store(false);
             app.oca_latest_running.store(true);
+            app.oca_select_latest_pending = select_latest;
+            app.oca_pending_cat = select_latest ? app.sel_cat_id : std::string{};
+            app.oca_pending_pkg = select_latest ? app.sel_pkg_id : std::string{};
+            const uint64_t gen = ++app.oca_latest_gen;
             if (select_latest) {
                 EnableWindow(GetDlgItem(app.page_packages, IDC_DEP_BTN_LATEST), FALSE);
             }
             HWND main_hwnd = app.hwnd;
-            app.oca_latest_thread = std::thread([main_hwnd, select_latest, force_refresh, &app]() {
+            const std::string t_cat = app.oca_pending_cat;
+            const std::string t_pkg = app.oca_pending_pkg;
+            app.oca_latest_thread = std::thread([main_hwnd, select_latest, force_refresh, gen, t_cat, t_pkg, &app]() {
                 const fs::path cache_dir = oca_cache_dir();
                 oca_releases::FetchOptions opts;
                 opts.force_refresh = force_refresh;
@@ -150,10 +167,12 @@ namespace ocapps::repo_gui {
                 const auto st = oca_releases::fetch_releases(oca_releases::Channel::Stable, cache_dir, opts);
                 const auto cn = oca_releases::fetch_releases(oca_releases::Channel::Canary, cache_dir, opts);
                 auto* out = new OcaLatestMsg();
+                out->gen = gen;
+                out->target_cat = t_cat;
+                out->target_pkg = t_pkg;
                 out->select_latest = select_latest;
                 collect_oca_release_versions(st.releases, cn.releases, out->versions, out->latest_stable);
                 out->ok = !out->versions.empty();
-                app.oca_latest_running.store(false);
                 PostMessageW(main_hwnd, WM_APP_OCA_LATEST_DONE, 0, reinterpret_cast<LPARAM>(out));
             });
         }
@@ -185,10 +204,6 @@ namespace ocapps::repo_gui {
             return app.edit_pkg.oca.targets;
         }
 
-        std::string format_dep_spec(const model::DepSpec& d) {
-            return d.constraint.empty() ? d.id : (d.id + " " + d.constraint);
-        }
-
         std::vector<std::string> collect_known_pkg_ids(const RepoApp& app) {
             std::vector<std::string> out;
             auto add_unique = [&](const std::string& id) {
@@ -205,7 +220,7 @@ namespace ocapps::repo_gui {
         void populate_dep_listbox(HWND lb, const std::vector<model::DepSpec>& list) {
             SendMessageW(lb, LB_RESETCONTENT, 0, 0);
             for (const auto& d : list) {
-                const std::wstring s = utf8_to_wide(format_dep_spec(d));
+                const std::wstring s = utf8_to_wide(version::format_dep_spec(d));
                 SendMessageW(lb, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s.c_str()));
             }
         }
@@ -282,43 +297,41 @@ namespace ocapps::repo_gui {
 
         void update_icon_preview(RepoApp& app) {
             HWND p = app.page_packages;
-            if (app.pkg_icon_bmp) {
-                DeleteObject(app.pkg_icon_bmp);
-                app.pkg_icon_bmp = nullptr;
-            }
+            HBITMAP new_bmp = nullptr;
             if (app.has_edit_pkg && !app.edit_pkg.icon.empty() && app.repo_loaded) {
-                const fs::path icon_path = app.repo_dir / app.edit_pkg.icon;
+                const auto icon_path = utils::safe_join_under(app.repo_dir, app.edit_pkg.icon);
+                std::error_code ec;
                 icon_extract::RgbaBitmap bmp;
-                if (fs::exists(icon_path) && icon_extract::decode_image_file_rgba(icon_path, bmp)) {
-                    app.pkg_icon_bmp = create_checker_dib(bmp, 64, 64, true, RGB(255, 255, 255));
+                if (icon_path && fs::exists(*icon_path, ec) && icon_extract::decode_image_file_rgba(*icon_path, bmp)) {
+                    new_bmp = create_checker_dib(bmp, 64, 64, true, RGB(255, 255, 255));
                 }
             }
-            SendDlgItemMessageW(p, IDC_PKG_ICON_BOX, STM_SETIMAGE, IMAGE_BITMAP,
-                                reinterpret_cast<LPARAM>(app.pkg_icon_bmp));
+            SendDlgItemMessageW(p, IDC_PKG_ICON_BOX, STM_SETIMAGE, IMAGE_BITMAP, reinterpret_cast<LPARAM>(new_bmp));
+            if (app.pkg_icon_bmp) DeleteObject(app.pkg_icon_bmp);
+            app.pkg_icon_bmp = new_bmp;
         }
 
         void update_screenshot_preview(RepoApp& app) {
             HWND p = app.page_packages;
-            if (app.ss_preview_bmp) {
-                DeleteObject(app.ss_preview_bmp);
-                app.ss_preview_bmp = nullptr;
-            }
+            HBITMAP new_bmp = nullptr;
             HWND lb = GetDlgItem(p, IDC_SS_LIST);
             const int sel = static_cast<int>(SendMessageW(lb, LB_GETCURSEL, 0, 0));
             if (app.has_edit_pkg && sel >= 0 && static_cast<size_t>(sel) < app.edit_pkg.screenshots.size() &&
                 app.repo_loaded) {
-                const fs::path sp = app.repo_dir / app.edit_pkg.screenshots[static_cast<size_t>(sel)];
+                const auto sp = utils::safe_join_under(app.repo_dir, app.edit_pkg.screenshots[static_cast<size_t>(sel)]);
+                std::error_code ec;
                 icon_extract::RgbaBitmap bmp;
-                if (fs::exists(sp) && icon_extract::decode_image_file_rgba(sp, bmp)) {
+                if (sp && fs::exists(*sp, ec) && icon_extract::decode_image_file_rgba(*sp, bmp)) {
                     RECT rc{};
                     GetClientRect(GetDlgItem(p, IDC_SS_PREVIEW), &rc);
                     const int pw = std::max(80, static_cast<int>(rc.right - rc.left) - 4);
                     const int ph = std::max(60, static_cast<int>(rc.bottom - rc.top) - 4);
-                    app.ss_preview_bmp = create_checker_dib(bmp, pw, ph, false, GetSysColor(COLOR_WINDOW));
+                    new_bmp = create_checker_dib(bmp, pw, ph, false, GetSysColor(COLOR_WINDOW));
                 }
             }
-            SendDlgItemMessageW(p, IDC_SS_PREVIEW, STM_SETIMAGE, IMAGE_BITMAP,
-                                reinterpret_cast<LPARAM>(app.ss_preview_bmp));
+            SendDlgItemMessageW(p, IDC_SS_PREVIEW, STM_SETIMAGE, IMAGE_BITMAP, reinterpret_cast<LPARAM>(new_bmp));
+            if (app.ss_preview_bmp) DeleteObject(app.ss_preview_bmp);
+            app.ss_preview_bmp = new_bmp;
         }
 
         void show_subtab_controls(RepoApp& app) {
@@ -457,49 +470,6 @@ namespace ocapps::repo_gui {
             app.syncing_ui = false;
         }
 
-        void pull_ui_into_edit_pkg(RepoApp& app) {
-            if (!app.has_edit_pkg) return;
-            HWND p = app.page_packages;
-            app.edit_pkg.id = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_ID));
-            app.edit_pkg.version = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_VER));
-            app.edit_pkg.name = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_NAME));
-            app.edit_pkg.description = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_DESC));
-            app.edit_pkg.reboot = (IsDlgButtonChecked(p, IDC_BLD_CHK_REBOOT) == BST_CHECKED);
-            app.edit_pkg.requires_sys.min_oca = strip_oca_channel_suffix(get_edit_utf8(p, IDC_DEP_CMB_MIN_OCA));
-            app.edit_pkg.oca.installer_spoof = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_ISPOOF));
-            app.edit_pkg.oca.spoof = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_RSPOOF));
-            app.edit_pkg.oca.wined3d = (IsDlgButtonChecked(p, IDC_OCA_CHK_WINED3D) == BST_CHECKED);
-
-            const int ti = static_cast<int>(SendDlgItemMessageW(p, IDC_BLD_CMB_TYPE, CB_GETCURSEL, 0, 0));
-            const int ci = static_cast<int>(SendDlgItemMessageW(p, IDC_BLD_CMB_CPU, CB_GETCURSEL, 0, 0));
-            const model::PackageType ptype =
-                (ti >= 0 && static_cast<size_t>(ti) < std::size(kPkgTypes)) ? kPkgTypes[ti] : model::PackageType::Auto;
-            const model::CpuLevel mcpu =
-                (ci >= 0 && static_cast<size_t>(ci) < std::size(kCpuLevels)) ? kCpuLevels[ci] : model::CpuLevel::Auto;
-
-            if (app.edit_pkg.has_arch_variants()) {
-                auto& slot = (app.active_arch == model::Arch::X64) ? app.edit_pkg.arch_x64 : app.edit_pkg.arch_x86;
-                if (!slot) slot.emplace();
-                slot->url = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_URL));
-                slot->sha256 = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_SHA));
-                slot->type = ptype;
-                slot->options = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_OPTS));
-                slot->min_cpu = mcpu;
-                slot->install_dir = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_INSTDIR));
-                slot->detect_reg = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DREG));
-                slot->detect_file = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DFILE));
-            } else {
-                app.edit_pkg.url = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_URL));
-                app.edit_pkg.sha256 = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_SHA));
-                app.edit_pkg.type = ptype;
-                app.edit_pkg.options = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_OPTS));
-                app.edit_pkg.requires_sys.min_cpu = mcpu;
-                app.edit_pkg.install_dir = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_INSTDIR));
-                app.edit_pkg.detect_reg = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DREG));
-                app.edit_pkg.detect_file = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DFILE));
-            }
-        }
-
         void populate_screenshots_list(RepoApp& app) {
             HWND lb = GetDlgItem(app.page_packages, IDC_SS_LIST);
             SendMessageW(lb, LB_RESETCONTENT, 0, 0);
@@ -586,6 +556,8 @@ namespace ocapps::repo_gui {
         void switch_to_multiarch(RepoApp& app) {
             if (!app.has_edit_pkg || app.edit_pkg.has_arch_variants()) return;
             pull_ui_into_edit_pkg(app);
+            const model::Arch target_slot =
+                (app.edit_pkg.requires_sys.arch == model::Arch::X86) ? model::Arch::X86 : model::Arch::X64;
             model::PackageVariant v;
             v.url = std::move(app.edit_pkg.url);
             v.sha256 = std::move(app.edit_pkg.sha256);
@@ -598,11 +570,21 @@ namespace ocapps::repo_gui {
             v.deps = std::move(app.edit_pkg.deps);
             v.optional_deps = std::move(app.edit_pkg.optional_deps);
             v.oca_targets = std::move(app.edit_pkg.oca.targets);
+            app.edit_pkg.url.clear();
+            app.edit_pkg.sha256.clear();
+            app.edit_pkg.options.clear();
+            app.edit_pkg.install_dir.clear();
+            app.edit_pkg.detect_reg.clear();
+            app.edit_pkg.detect_file.clear();
+            app.edit_pkg.deps.clear();
+            app.edit_pkg.optional_deps.clear();
+            app.edit_pkg.oca.targets.clear();
             app.edit_pkg.type = model::PackageType::Auto;
             app.edit_pkg.requires_sys.min_cpu = model::CpuLevel::Auto;
             app.edit_pkg.requires_sys.arch = model::Arch::Any;
-            app.edit_pkg.arch_x64 = std::move(v);
-            app.active_arch = model::Arch::X64;
+            if (target_slot == model::Arch::X86) app.edit_pkg.arch_x86 = std::move(v);
+            else app.edit_pkg.arch_x64 = std::move(v);
+            app.active_arch = target_slot;
             update_arch_buttons(app);
             push_active_build_to_ui(app);
             mark_dirty(app);
@@ -610,6 +592,15 @@ namespace ocapps::repo_gui {
 
         void switch_to_universal(RepoApp& app) {
             if (!app.has_edit_pkg || !app.edit_pkg.has_arch_variants()) return;
+            if (app.edit_pkg.arch_x64 && app.edit_pkg.arch_x86) {
+                const wchar_t* drop_arch = (app.active_arch == model::Arch::X64) ? L"x86" : L"x64";
+                const std::wstring q = std::wstring(L"Switching to Universal will discard the ") + drop_arch +
+                    L" build variant. Continue?";
+                if (MessageBoxW(app.hwnd, q.c_str(), tr(IDS_APP_TITLE).c_str(), MB_YESNO | MB_ICONWARNING) != IDYES) {
+                    update_arch_buttons(app);
+                    return;
+                }
+            }
             pull_ui_into_edit_pkg(app);
             auto& src = (app.active_arch == model::Arch::X64 && app.edit_pkg.arch_x64)
                 ? app.edit_pkg.arch_x64
@@ -643,15 +634,28 @@ namespace ocapps::repo_gui {
         }
 
         void add_screenshot_local_file(RepoApp& app, const fs::path& src) {
-            if (!app.has_edit_pkg || !app.repo_loaded || !fs::exists(src)) return;
-            pull_ui_into_edit_pkg(app);
-            const std::string pid = app.edit_pkg.id.empty() ? "pkg" : app.edit_pkg.id;
-            const fs::path ss_dir = app.repo_dir / "screenshots";
             std::error_code ec;
+            if (!app.has_edit_pkg || !app.repo_loaded || !fs::is_regular_file(src, ec)) return;
+            const auto fsz = fs::file_size(src, ec);
+            if (ec || fsz == 0 || fsz > 16u * 1024u * 1024u) return;
+            std::vector<uint8_t> buf(static_cast<size_t>(fsz));
+            {
+                std::ifstream ifs(src, std::ios::binary);
+                if (!ifs || !ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()))) {
+                    return;
+                }
+            }
+            if (!image::probe_image_info(buf.data(), buf.size())) {
+                MessageBoxW(app.hwnd, L"Dropped file is not a valid PNG/JPEG/BMP/GIF image.",
+                            tr(IDS_APP_TITLE).c_str(), MB_ICONWARNING | MB_OK);
+                return;
+            }
+            pull_ui_into_edit_pkg(app);
+            const std::string pid = is_valid_id(app.edit_pkg.id) ? app.edit_pkg.id : std::string("pkg");
+            const fs::path ss_dir = app.repo_dir / "screenshots";
             fs::create_directories(ss_dir, ec);
-            std::string ext = src.extension().string();
-            for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".bmp") ext = ".png";
+            std::string ext = utils::lower_copy(src.extension().string());
+            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".bmp" && ext != ".gif") ext = ".png";
 
             int idx = 1;
             fs::path dst;
@@ -659,7 +663,7 @@ namespace ocapps::repo_gui {
             while (idx < 999) {
                 rel = "screenshots/" + pid + "-" + std::to_string(idx) + ext;
                 dst = app.repo_dir / rel;
-                if (!fs::exists(dst) &&
+                if (!fs::exists(dst, ec) &&
                     std::find(app.edit_pkg.screenshots.begin(), app.edit_pkg.screenshots.end(), rel) ==
                         app.edit_pkg.screenshots.end()) {
                     break;
@@ -765,7 +769,7 @@ namespace ocapps::repo_gui {
         mk(p, hi, f, L"STATIC", tr(IDS_LBL_MIN_CPU), SS_CENTERIMAGE, 0, IDC_BLD_LBL_CPU);
         HWND ccpu = mk(p, hi, f, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 0, IDC_BLD_CMB_CPU);
         for (model::CpuLevel lv : kCpuLevels) {
-            const std::wstring n = cpu_human_name(lv);
+            const std::wstring n = utf8_to_wide(model::cpu_to_display_string(lv));
             SendMessageW(ccpu, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(n.c_str()));
         }
 
@@ -1130,14 +1134,53 @@ namespace ocapps::repo_gui {
         SetDlgItemTextW(p, IDC_PKG_BTN_SAVE, tr(IDS_BTN_SAVE_PKG).c_str());
     }
 
+    void pull_ui_into_edit_pkg(RepoApp& app) {
+        if (!app.has_edit_pkg) return;
+        HWND p = app.page_packages;
+        app.edit_pkg.id = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_ID));
+        app.edit_pkg.version = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_VER));
+        app.edit_pkg.name = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_NAME));
+        app.edit_pkg.description = trim_copy(get_edit_utf8(p, IDC_PKG_EDIT_DESC));
+        app.edit_pkg.reboot = (IsDlgButtonChecked(p, IDC_BLD_CHK_REBOOT) == BST_CHECKED);
+        app.edit_pkg.requires_sys.min_oca = strip_oca_channel_suffix(get_edit_utf8(p, IDC_DEP_CMB_MIN_OCA));
+        app.edit_pkg.oca.installer_spoof = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_ISPOOF));
+        app.edit_pkg.oca.spoof = trim_copy(get_edit_utf8(p, IDC_OCA_CMB_RSPOOF));
+        app.edit_pkg.oca.wined3d = (IsDlgButtonChecked(p, IDC_OCA_CHK_WINED3D) == BST_CHECKED);
+
+        const int ti = static_cast<int>(SendDlgItemMessageW(p, IDC_BLD_CMB_TYPE, CB_GETCURSEL, 0, 0));
+        const int ci = static_cast<int>(SendDlgItemMessageW(p, IDC_BLD_CMB_CPU, CB_GETCURSEL, 0, 0));
+        const model::PackageType ptype =
+            (ti >= 0 && static_cast<size_t>(ti) < std::size(kPkgTypes)) ? kPkgTypes[ti] : model::PackageType::Auto;
+        const model::CpuLevel mcpu =
+            (ci >= 0 && static_cast<size_t>(ci) < std::size(kCpuLevels)) ? kCpuLevels[ci] : model::CpuLevel::Auto;
+
+        if (app.edit_pkg.has_arch_variants()) {
+            auto& slot = (app.active_arch == model::Arch::X64) ? app.edit_pkg.arch_x64 : app.edit_pkg.arch_x86;
+            if (!slot) slot.emplace();
+            slot->url = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_URL));
+            slot->sha256 = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_SHA));
+            slot->type = ptype;
+            slot->options = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_OPTS));
+            slot->min_cpu = mcpu;
+            slot->install_dir = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_INSTDIR));
+            slot->detect_reg = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DREG));
+            slot->detect_file = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DFILE));
+        } else {
+            app.edit_pkg.url = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_URL));
+            app.edit_pkg.sha256 = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_SHA));
+            app.edit_pkg.type = ptype;
+            app.edit_pkg.options = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_OPTS));
+            app.edit_pkg.requires_sys.min_cpu = mcpu;
+            app.edit_pkg.install_dir = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_INSTDIR));
+            app.edit_pkg.detect_reg = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DREG));
+            app.edit_pkg.detect_file = trim_copy(get_edit_utf8(p, IDC_BLD_EDIT_DFILE));
+        }
+    }
+
     void refresh_packages_tree(RepoApp& app) {
         HWND tv = GetDlgItem(app.page_packages, IDC_PKG_TREE);
         app.syncing_ui = true;
         TreeView_DeleteAllItems(tv);
-
-        while (ImageList_GetImageCount(app.tree_icons) > 2) {
-            ImageList_Remove(app.tree_icons, 2);
-        }
 
         if (!app.repo_loaded) {
             app.syncing_ui = false;
@@ -1145,8 +1188,8 @@ namespace ocapps::repo_gui {
             return;
         }
 
-        std::string flt = trim_copy(get_edit_utf8(app.page_packages, IDC_PKG_FILTER));
-        for (char& c : flt) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const std::string flt = utils::lower_copy(trim_copy(get_edit_utf8(app.page_packages, IDC_PKG_FILTER)));
+        app.last_filter_text = gui::win32::get_window_text(GetDlgItem(app.page_packages, IDC_PKG_FILTER));
 
         std::wstring root_lbl = utf8_to_wide(app.index.name + " (rev " + std::to_string(app.index.revision) + ")");
         TVINSERTSTRUCTW tvi{};
@@ -1176,20 +1219,30 @@ namespace ocapps::repo_gui {
             for (size_t pi = 0; pi < cat.packages.size(); ++pi) {
                 const auto& pkg = cat.packages[pi];
                 if (!flt.empty()) {
-                    std::string hay = pkg.id + " " + pkg.name + " " + pkg.description;
-                    for (char& c : hay) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    const std::string hay = utils::lower_copy(pkg.id + " " + pkg.name + " " + pkg.description);
                     if (hay.find(flt) == std::string::npos) continue;
                 }
 
                 int icon_idx = app.img_pkg_default;
                 if (!pkg.icon.empty()) {
-                    const fs::path ip = app.repo_dir / pkg.icon;
-                    icon_extract::RgbaBitmap bmp;
-                    if (fs::exists(ip) && icon_extract::decode_image_file_rgba(ip, bmp)) {
-                        HICON hi = create_hicon_from_rgba(bmp, 16);
-                        if (hi) {
-                            icon_idx = ImageList_AddIcon(app.tree_icons, hi);
-                            DestroyIcon(hi);
+                    const auto ip_opt = utils::safe_join_under(app.repo_dir, pkg.icon);
+                    std::error_code ec;
+                    if (ip_opt && fs::exists(*ip_opt, ec)) {
+                        const auto mt = fs::last_write_time(*ip_opt, ec);
+                        const std::string ckey =
+                            pkg.icon + "|" + std::to_string(ec ? 0 : mt.time_since_epoch().count());
+                        if (const auto cit = app.tree_icon_cache.find(ckey); cit != app.tree_icon_cache.end()) {
+                            icon_idx = cit->second;
+                        } else {
+                            icon_extract::RgbaBitmap bmp;
+                            if (icon_extract::decode_image_file_rgba(*ip_opt, bmp)) {
+                                HICON hi = create_hicon_from_rgba(bmp, 16);
+                                if (hi) {
+                                    icon_idx = ImageList_AddIcon(app.tree_icons, hi);
+                                    DestroyIcon(hi);
+                                    app.tree_icon_cache[ckey] = icon_idx;
+                                }
+                            }
                         }
                     }
                 }
@@ -1215,16 +1268,18 @@ namespace ocapps::repo_gui {
             TreeView_Expand(tv, hcat, TVE_EXPAND);
         }
         TreeView_Expand(tv, hroot, TVE_EXPAND);
-        app.syncing_ui = false;
 
         if (to_select) {
             TreeView_SelectItem(tv, to_select);
+            app.syncing_ui = false;
         } else if (first_pkg) {
             app.sel_cat_id = first_cat_id;
             app.sel_pkg_id = first_pkg_id;
             TreeView_SelectItem(tv, first_pkg);
+            app.syncing_ui = false;
             load_package_into_editor(app, first_cat_id, first_pkg_id);
         } else {
+            app.syncing_ui = false;
             app.has_edit_pkg = false;
             push_edit_pkg_to_ui(app);
         }
@@ -1317,17 +1372,19 @@ namespace ocapps::repo_gui {
         app.pkg_dirty = false;
 
         refresh_packages_tree(app);
-        refresh_repository_view(app);
+        if (app.active_tab == 2) refresh_repository_view(app);
         app.update_title();
         app.update_status_bar(tr_fmt(IDS_SB_SAVED_PKG, {utf8_to_wide(app.edit_pkg.id), std::to_wstring(app.index.revision)}));
         return true;
     }
 
     void apply_local_file_to_editor(RepoApp& app, const fs::path& file, bool icon_only) {
-        if (!app.repo_loaded || !app.has_edit_pkg || !fs::exists(file)) return;
+        std::error_code exist_ec;
+        if (!app.repo_loaded || !app.has_edit_pkg || !fs::exists(file, exist_ec)) return;
         pull_ui_into_edit_pkg(app);
 
-        const std::string pid = app.edit_pkg.id.empty() ? file.stem().string() : app.edit_pkg.id;
+        const std::string raw_pid = app.edit_pkg.id.empty() ? file.stem().string() : app.edit_pkg.id;
+        const std::string pid = is_valid_id(raw_pid) ? raw_pid : std::string("pkg");
         auto do_icon = [&]() -> bool {
             const fs::path out_png = app.repo_dir / "icons" / (pid + ".png");
             icon_extract::ExtractOptions opts;
@@ -1351,9 +1408,9 @@ namespace ocapps::repo_gui {
             return;
         }
 
-        const std::string sha = fs::is_regular_file(file) ? net::sha256_file(file) : std::string{};
+        const std::string sha = fs::is_regular_file(file, exist_ec) ? net::sha256_file(file) : std::string{};
         const auto rep = inspect::inspect_path(file);
-        const auto inst = fs::is_regular_file(file) ? pe::detect(file) : pe::InstallerType::UNKNOWN;
+        const auto inst = rep.installer_type;
 
         model::PackageType detected_type = model::PackageType::Auto;
         if (inst == pe::InstallerType::ZIP) detected_type = model::PackageType::Zip;
@@ -1432,7 +1489,58 @@ namespace ocapps::repo_gui {
             app.has_edit_pkg = true;
             push_edit_pkg_to_ui(app);
         }
-        apply_local_file_to_editor(app, res.path, false);
+        pull_ui_into_edit_pkg(app);
+
+        const auto inst = res.report.installer_type;
+        model::PackageType detected_type = model::PackageType::Auto;
+        if (inst == pe::InstallerType::ZIP) detected_type = model::PackageType::Zip;
+        else if (inst == pe::InstallerType::MSI) detected_type = model::PackageType::Msi;
+        else if (inst != pe::InstallerType::UNKNOWN) detected_type = model::PackageType::Exe;
+
+        if (app.edit_pkg.has_arch_variants()) {
+            auto& slot = (app.active_arch == model::Arch::X64) ? app.edit_pkg.arch_x64 : app.edit_pkg.arch_x86;
+            if (!slot) slot.emplace();
+            if (!res.sha256.empty()) slot->sha256 = res.sha256;
+            if (detected_type != model::PackageType::Auto) slot->type = detected_type;
+            if (res.report.valid_pe && res.report.mandatory_cpu != model::CpuLevel::Auto) {
+                slot->min_cpu = res.report.mandatory_cpu;
+            }
+            append_suggested_deps(slot->deps, res.report.suggested_deps);
+        } else {
+            if (!res.sha256.empty()) app.edit_pkg.sha256 = res.sha256;
+            if (detected_type != model::PackageType::Auto) app.edit_pkg.type = detected_type;
+            if (res.report.valid_pe && res.report.mandatory_cpu != model::CpuLevel::Auto) {
+                app.edit_pkg.requires_sys.min_cpu = res.report.mandatory_cpu;
+            }
+            append_suggested_deps(app.edit_pkg.deps, res.report.suggested_deps);
+        }
+
+        if (inst != pe::InstallerType::UNKNOWN) {
+            std::string d(pe::installer_type_to_string(inst));
+            const std::string sa = pe::get_silent_args(inst);
+            if (!sa.empty()) d += " (auto: " + sa + ")";
+            app.detected_inst_text = tr_fmt(IDS_DETECTED_FMT, {utf8_to_wide(d)});
+        } else {
+            app.detected_inst_text.clear();
+        }
+
+        if (res.has_icon && app.settings.auto_extract_icon && app.edit_pkg.icon.empty()) {
+            const std::string pid = is_valid_id(app.edit_pkg.id) ? app.edit_pkg.id : std::string("pkg");
+            const fs::path out_png = app.repo_dir / "icons" / (pid + ".png");
+            if (icon_extract::save_rgba_png(res.icon, out_png)) {
+                app.edit_pkg.icon = "icons/" + pid + ".png";
+                update_icon_preview(app);
+            }
+        }
+
+        std::error_code sz_ec;
+        const int64_t fsz =
+            fs::is_regular_file(res.path, sz_ec) ? static_cast<int64_t>(fs::file_size(res.path, sz_ec)) : -1;
+        app.loaded_source_text = tr_fmt(IDS_LOADED_FILE_FMT, {res.path.filename().wstring(), format_bytes_human(fsz)});
+
+        push_active_build_to_ui(app);
+        mark_dirty(app);
+        app.update_status_bar(tr_fmt(IDS_SB_INSPECTED, {res.path.filename().wstring()}));
     }
 
     void start_fetch_url(RepoApp& app) {
@@ -1448,31 +1556,39 @@ namespace ocapps::repo_gui {
         if (app.fetch_thread.joinable()) app.fetch_thread.join();
         app.fetch_cancel.store(false);
         app.fetch_running.store(true);
+        const uint64_t gen = ++app.fetch_gen;
         SetDlgItemTextW(app.page_packages, IDC_BLD_BTN_FETCH, tr(IDS_BTN_CANCEL).c_str());
 
         HWND main_hwnd = app.hwnd;
         const std::string hint = app.edit_pkg.id;
-        app.fetch_thread = std::thread([main_hwnd, url, hint, &app]() {
+        const std::string t_cat = app.sel_cat_id;
+        const std::string t_pkg = app.sel_pkg_id;
+        const model::Arch t_arch = app.active_arch;
+        app.fetch_thread = std::thread([main_hwnd, url, hint, gen, t_cat, t_pkg, t_arch, &app]() {
             wchar_t tmp_dir[MAX_PATH]{};
             GetTempPathW(MAX_PATH, tmp_dir);
             std::string fname = "payload.bin";
-            const size_t sl = url.rfind('/');
+            const size_t sl = url.find_last_of("/\\");
             if (sl != std::string::npos && sl + 1 < url.size()) {
                 std::string cand = url.substr(sl + 1);
                 const size_t q = cand.find_first_of("?#");
                 if (q != std::string::npos) cand.resize(q);
-                if (!cand.empty() && cand.size() < 120) fname = cand;
+                if (utils::is_safe_id(cand) && cand.size() < 120) fname = cand;
             }
-            const fs::path tmp_file = fs::path(tmp_dir) / ("ocapps_repo_fetch_" + fname);
+            const fs::path tmp_file = fs::path(tmp_dir) / ("ocapps_repo_fetch_" + std::to_string(gen) + "_" + fname);
 
             net::DownloadOptions dopts;
             dopts.cancel = &app.fetch_cancel;
-            dopts.on_progress = [main_hwnd](uint64_t done, uint64_t total) {
+            dopts.on_progress = [main_hwnd, gen](uint64_t done, uint64_t total) {
                 const int pct = (total > 0) ? static_cast<int>(std::min<uint64_t>(100, (done * 100u) / total)) : 0;
-                PostMessageW(main_hwnd, WM_APP_FETCH_PROGRESS, static_cast<WPARAM>(pct), 0);
+                PostMessageW(main_hwnd, WM_APP_FETCH_PROGRESS, static_cast<WPARAM>(pct), static_cast<LPARAM>(gen));
             };
 
             auto* msg = new FetchResultMsg();
+            msg->gen = gen;
+            msg->target_cat = t_cat;
+            msg->target_pkg = t_pkg;
+            msg->target_arch = t_arch;
             msg->url = url;
             msg->filename = fname;
             const auto dr = net::download_file(url, tmp_file, dopts);
@@ -1486,8 +1602,8 @@ namespace ocapps::repo_gui {
                 const auto fsz = fs::file_size(tmp_file, fsz_ec);
                 msg->file_size = fsz_ec ? -1 : static_cast<int64_t>(fsz);
                 msg->sha256 = net::sha256_file(tmp_file);
-                msg->installer_type = pe::detect(tmp_file);
                 msg->report = inspect::inspect_path(tmp_file);
+                msg->installer_type = msg->report.installer_type;
                 icon_extract::ExtractOptions iopts;
                 iopts.hint_name = hint;
                 iopts.target_size = 64;
@@ -1495,27 +1611,31 @@ namespace ocapps::repo_gui {
             }
             std::error_code ec;
             fs::remove(tmp_file, ec);
-            app.fetch_running.store(false);
             PostMessageW(main_hwnd, WM_APP_FETCH_DONE, 0, reinterpret_cast<LPARAM>(msg));
         });
     }
 
     void handle_packages_async(RepoApp& app, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_APP_FETCH_PROGRESS) {
+            if (static_cast<uint64_t>(lp) != app.fetch_gen) return;
             const int pct = static_cast<int>(wp);
             app.update_status_bar(tr_fmt(IDS_SB_FETCHING, {utf8_to_wide(app.edit_pkg.id), std::to_wstring(pct)}));
             return;
         }
         if (msg == WM_APP_FETCH_DONE) {
             std::unique_ptr<FetchResultMsg> res(reinterpret_cast<FetchResultMsg*>(lp));
+            if (res->gen != app.fetch_gen) return;
             if (app.fetch_thread.joinable()) app.fetch_thread.join();
+            app.fetch_running.store(false);
             SetDlgItemTextW(app.page_packages, IDC_BLD_BTN_FETCH, tr(IDS_BTN_FETCH_INSPECT).c_str());
 
             if (!res->ok) {
                 app.update_status_bar(tr_fmt(IDS_SB_FETCH_FAIL, {utf8_to_wide(res->error)}));
                 return;
             }
-            if (!app.has_edit_pkg) return;
+            if (!app.has_edit_pkg || app.sel_cat_id != res->target_cat || app.sel_pkg_id != res->target_pkg) {
+                return;
+            }
 
             pull_ui_into_edit_pkg(app);
             model::PackageType ptype = model::PackageType::Auto;
@@ -1524,7 +1644,7 @@ namespace ocapps::repo_gui {
             else if (res->installer_type != pe::InstallerType::UNKNOWN) ptype = model::PackageType::Exe;
 
             if (app.edit_pkg.has_arch_variants()) {
-                auto& slot = (app.active_arch == model::Arch::X64) ? app.edit_pkg.arch_x64 : app.edit_pkg.arch_x86;
+                auto& slot = (res->target_arch == model::Arch::X64) ? app.edit_pkg.arch_x64 : app.edit_pkg.arch_x86;
                 if (!slot) slot.emplace();
                 slot->sha256 = res->sha256;
                 if (ptype != model::PackageType::Auto) slot->type = ptype;
@@ -1549,7 +1669,7 @@ namespace ocapps::repo_gui {
             }
 
             if (res->has_icon && app.settings.auto_extract_icon && app.edit_pkg.icon.empty() && app.repo_loaded) {
-                const std::string pid = app.edit_pkg.id.empty() ? "pkg" : app.edit_pkg.id;
+                const std::string pid = is_valid_id(app.edit_pkg.id) ? app.edit_pkg.id : std::string("pkg");
                 const fs::path out_png = app.repo_dir / "icons" / (pid + ".png");
                 if (icon_extract::save_rgba_png(res->icon, out_png)) {
                     app.edit_pkg.icon = "icons/" + pid + ".png";
@@ -1557,26 +1677,33 @@ namespace ocapps::repo_gui {
                 }
             }
 
-            app.loaded_source_text =
-                tr_fmt(IDS_FETCHED_FILE_FMT, {utf8_to_wide(res->filename), format_bytes_human(res->file_size)});
-
-            push_active_build_to_ui(app);
+            if (!app.edit_pkg.has_arch_variants() || app.active_arch == res->target_arch) {
+                app.loaded_source_text =
+                    tr_fmt(IDS_FETCHED_FILE_FMT, {utf8_to_wide(res->filename), format_bytes_human(res->file_size)});
+                push_active_build_to_ui(app);
+            }
             mark_dirty(app);
             app.update_status_bar(tr_fmt(IDS_SB_FETCH_OK, {utf8_to_wide(app.edit_pkg.id)}));
             return;
         }
         if (msg == WM_APP_OCA_LATEST_DONE) {
             std::unique_ptr<OcaLatestMsg> res(reinterpret_cast<OcaLatestMsg*>(lp));
+            if (res->gen != app.oca_latest_gen) return;
             if (app.oca_latest_thread.joinable()) app.oca_latest_thread.join();
+            app.oca_latest_running.store(false);
+            const bool want_select = res->select_latest || app.oca_select_latest_pending;
+            const std::string tgt_cat = res->select_latest ? res->target_cat : app.oca_pending_cat;
+            const std::string tgt_pkg = res->select_latest ? res->target_pkg : app.oca_pending_pkg;
+            app.oca_select_latest_pending = false;
             EnableWindow(GetDlgItem(app.page_packages, IDC_DEP_BTN_LATEST), TRUE);
             if (!res->ok) {
-                if (res->select_latest) app.update_status_bar(tr(IDS_SB_OCA_LATEST_FAIL));
+                if (want_select) app.update_status_bar(tr(IDS_SB_OCA_LATEST_FAIL));
                 return;
             }
             app.oca_versions = std::move(res->versions);
             populate_min_oca_combo(app);
-            if (res->select_latest && !res->latest_stable.empty()) {
-                if (app.has_edit_pkg) {
+            if (want_select && !res->latest_stable.empty()) {
+                if (app.has_edit_pkg && app.sel_cat_id == tgt_cat && app.sel_pkg_id == tgt_pkg) {
                     set_edit_utf8(app.page_packages, IDC_DEP_CMB_MIN_OCA, res->latest_stable);
                     app.edit_pkg.requires_sys.min_oca = res->latest_stable;
                     mark_dirty(app);
@@ -1605,6 +1732,13 @@ namespace ocapps::repo_gui {
         HWND p = app.page_packages;
 
         if (id == IDC_PKG_FILTER && code == EN_CHANGE) {
+            if (app.syncing_ui) return;
+            if (app.pkg_dirty && !maybe_confirm_unsaved_pkg(app)) {
+                app.syncing_ui = true;
+                SetDlgItemTextW(p, IDC_PKG_FILTER, app.last_filter_text.c_str());
+                app.syncing_ui = false;
+                return;
+            }
             refresh_packages_tree(app);
             return;
         }
@@ -1787,6 +1921,8 @@ namespace ocapps::repo_gui {
         if (id == IDC_BLD_BTN_X64 && app.has_edit_pkg && app.edit_pkg.arch_x64) {
             pull_ui_into_edit_pkg(app);
             app.active_arch = model::Arch::X64;
+            app.loaded_source_text.clear();
+            app.detected_inst_text.clear();
             update_arch_buttons(app);
             push_active_build_to_ui(app);
             return;
@@ -1794,6 +1930,8 @@ namespace ocapps::repo_gui {
         if (id == IDC_BLD_BTN_X86 && app.has_edit_pkg && app.edit_pkg.arch_x86) {
             pull_ui_into_edit_pkg(app);
             app.active_arch = model::Arch::X86;
+            app.loaded_source_text.clear();
+            app.detected_inst_text.clear();
             update_arch_buttons(app);
             push_active_build_to_ui(app);
             return;
@@ -2041,18 +2179,32 @@ namespace ocapps::repo_gui {
             if (app.edit_subtab == 3) update_screenshot_preview(app);
             return 0;
         }
+        if (nm->idFrom == IDC_PKG_TREE && nm->code == TVN_SELCHANGINGW && !app.syncing_ui) {
+            auto* tv = reinterpret_cast<NMTREEVIEWW*>(nm);
+            int ci = -1, pi = -1;
+            decode_tv_exact(tv->itemNew.lParam, ci, pi);
+            if (ci >= 0 && static_cast<size_t>(ci) < app.categories.size() && pi >= 0 &&
+                static_cast<size_t>(pi) < app.categories[static_cast<size_t>(ci)].packages.size()) {
+                const std::string cid = app.categories[static_cast<size_t>(ci)].id;
+                const std::string pid = app.categories[static_cast<size_t>(ci)].packages[static_cast<size_t>(pi)].id;
+                if (cid != app.sel_cat_id || pid != app.sel_pkg_id || !app.has_edit_pkg) {
+                    if (!maybe_confirm_unsaved_pkg(app)) {
+                        return TRUE;
+                    }
+                }
+            }
+            return FALSE;
+        }
         if (nm->idFrom == IDC_PKG_TREE && nm->code == TVN_SELCHANGEDW && !app.syncing_ui) {
             auto* tv = reinterpret_cast<NMTREEVIEWW*>(nm);
             int ci = -1, pi = -1;
             decode_tv_exact(tv->itemNew.lParam, ci, pi);
             if (ci >= 0 && static_cast<size_t>(ci) < app.categories.size()) {
                 if (pi >= 0 && static_cast<size_t>(pi) < app.categories[static_cast<size_t>(ci)].packages.size()) {
-                    const std::string& cid = app.categories[static_cast<size_t>(ci)].id;
-                    const std::string& pid = app.categories[static_cast<size_t>(ci)].packages[static_cast<size_t>(pi)].id;
+                    const std::string cid = app.categories[static_cast<size_t>(ci)].id;
+                    const std::string pid = app.categories[static_cast<size_t>(ci)].packages[static_cast<size_t>(pi)].id;
                     if (cid != app.sel_cat_id || pid != app.sel_pkg_id || !app.has_edit_pkg) {
-                        if (maybe_confirm_unsaved_pkg(app)) {
-                            load_package_into_editor(app, cid, pid);
-                        }
+                        load_package_into_editor(app, cid, pid);
                     }
                 } else {
                     app.sel_cat_id = app.categories[static_cast<size_t>(ci)].id;

@@ -22,8 +22,6 @@ namespace ocapps::system {
         uint32_t os_major = 0;
         uint32_t os_minor = 0;
         uint32_t os_build = 0;
-
-        [[nodiscard]] bool is_x64() const { return os_arch == model::Arch::X64; }
     };
 
     struct CompatCheck {
@@ -39,7 +37,6 @@ namespace ocapps::system {
         std::string reason;
     };
 
-    model::CpuLevel detect_cpu_level();
     model::Arch detect_os_arch();
     std::pair<bool, std::string> detect_oca_version();
     SystemInfo probe_system();

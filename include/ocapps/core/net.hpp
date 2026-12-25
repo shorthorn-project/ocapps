@@ -43,7 +43,6 @@ namespace ocapps::net {
 
     ProbeResult probe_url(std::string_view url, const DownloadOptions& opts = {});
 
-    std::string sha256_bytes(std::string_view data);
     std::string sha256_file(const std::filesystem::path& path);
 
 } // namespace ocapps::net
