@@ -643,142 +643,167 @@ namespace ocapps::repo_gui {
     void layout_packages_tab(RepoApp& app, int w, int h) {
         HWND p = app.page_packages;
         const int pad = 8;
-        const int left_w = std::clamp(w * 27 / 100, 220, 290);
+        const int max_left = std::max(150, w - 380);
+        const int left_w = std::clamp(app.settings.tree_width, 150, max_left);
         const int btn_y = h - 32;
 
+        app.splitter_x = pad + left_w;
+        app.splitter_top = pad;
+        app.splitter_bot = std::max(pad + 40, btn_y - 4);
+
         MoveWindow(GetDlgItem(p, IDC_PKG_FILTER), pad, pad, left_w, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_TREE), pad, pad + 28, left_w, std::max(100, btn_y - (pad + 34)), TRUE);
-        const int bw = (left_w - 8) / 3;
+        MoveWindow(GetDlgItem(p, IDC_PKG_TREE), pad, pad + 28, left_w, std::max(80, btn_y - (pad + 34)), TRUE);
+        const int bw = std::max(44, (left_w - 8) / 3);
         MoveWindow(GetDlgItem(p, IDC_PKG_BTN_ADD_CAT), pad, btn_y, bw, 24, TRUE);
         MoveWindow(GetDlgItem(p, IDC_PKG_BTN_ADD_PKG), pad + bw + 4, btn_y, bw, 24, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_BTN_DEL), pad + (bw + 4) * 2, btn_y, left_w - (bw + 4) * 2, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_BTN_DEL), pad + (bw + 4) * 2, btn_y, std::max(40, left_w - (bw + 4) * 2), 24, TRUE);
 
         const int rx = pad * 2 + left_w;
-        const int rw = std::max(440, w - rx - pad);
-        const int ident_h = 148;
+        const int rw = std::max(260, w - rx - pad);
+        const int ident_h = (h < 520) ? 132 : 148;
         MoveWindow(GetDlgItem(p, IDC_PKG_GRP_IDENT), rx, pad, rw, ident_h, TRUE);
 
-        const int ix = rx + 12;
-        const int iy = pad + 20;
-        MoveWindow(GetDlgItem(p, IDC_PKG_ICON_BOX), ix + 48, iy, 68, 68, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_BTN_EXTRACT_ICON), ix, iy + 74, 108, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_BTN_CLEAR_ICON), ix + 112, iy + 74, 62, 22, TRUE);
+        const int ix = rx + 10;
+        const int iy = pad + 18;
+        const int icon_area_w = (rw < 470) ? 142 : 176;
+        const int ext_bw = (rw < 470) ? 88 : 108;
+        const int clr_bw = icon_area_w - ext_bw - 4;
+        MoveWindow(GetDlgItem(p, IDC_PKG_ICON_BOX), ix + (icon_area_w - 68) / 2, iy, 68, 68, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_BTN_EXTRACT_ICON), ix, iy + 74, ext_bw, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_BTN_CLEAR_ICON), ix + ext_bw + 4, iy + 74, clr_bw, 22, TRUE);
 
-        const int fx = ix + 184;
-        const int fw = std::max(240, rw - 204);
-        const int col1_w = std::max(120, (fw - 135) * 58 / 100);
-        const int col2_x = fx + 70 + col1_w + 10;
-        const int col2_w = std::max(90, fw - (70 + col1_w + 10 + 62));
+        const int fx = ix + icon_area_w + 10;
+        const int fw = std::max(140, rw - icon_area_w - 30);
+        const int lbl_w = 62;
+        const int lbl2_w = 56;
+        const int avail_cols = std::max(80, fw - lbl_w - lbl2_w - 14);
+        const int col1_w = std::max(50, avail_cols * 56 / 100);
+        const int col2_x = fx + lbl_w + col1_w + 8;
+        const int col2_w = std::max(45, fw - (lbl_w + col1_w + 8 + lbl2_w));
 
-        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_ID), fx, iy, 66, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_EDIT_ID), fx + 70, iy, col1_w, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_VER), col2_x, iy, 58, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_EDIT_VER), col2_x + 62, iy, col2_w, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_ID), fx, iy, lbl_w - 4, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_EDIT_ID), fx + lbl_w, iy, col1_w, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_VER), col2_x, iy, lbl2_w - 4, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_EDIT_VER), col2_x + lbl2_w, iy, col2_w, 22, TRUE);
 
-        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_NAME), fx, iy + 28, 66, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_EDIT_NAME), fx + 70, iy + 28, col1_w, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_CAT), col2_x, iy + 28, 58, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_CMB_CAT), col2_x + 62, iy + 28, col2_w, 160, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_NAME), fx, iy + 26, lbl_w - 4, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_EDIT_NAME), fx + lbl_w, iy + 26, col1_w, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_CAT), col2_x, iy + 26, lbl2_w - 4, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_CMB_CAT), col2_x + lbl2_w, iy + 26, col2_w, 160, TRUE);
 
-        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_DESC), fx, iy + 58, 66, 20, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_PKG_EDIT_DESC), fx + 70, iy + 56, fw - 70, 58, TRUE);
+        const int desc_h = std::max(36, ident_h - 76);
+        MoveWindow(GetDlgItem(p, IDC_PKG_LBL_DESC), fx, iy + 54, lbl_w - 4, 20, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_PKG_EDIT_DESC), fx + lbl_w, iy + 52, std::max(60, fw - lbl_w), desc_h, TRUE);
 
-        const int st_y = pad + ident_h + 8;
-        const int st_h = std::max(210, btn_y - st_y - 8);
+        const int st_y = pad + ident_h + 6;
+        const int st_h = std::max(160, btn_y - st_y - 6);
         HWND st = GetDlgItem(p, IDC_PKG_SUBTAB);
         MoveWindow(st, rx, st_y, rw, st_h, TRUE);
 
         RECT srect{rx, st_y, rx + rw, st_y + st_h};
         TabCtrl_AdjustRect(st, FALSE, &srect);
-        const int sx = srect.left + 10;
-        const int sy = srect.top + 8;
-        const int sw = std::max(380, static_cast<int>(srect.right - srect.left) - 20);
-        const int sh = std::max(160, static_cast<int>(srect.bottom - srect.top) - 16);
+        const int sx = srect.left + 8;
+        const int sy = srect.top + 6;
+        const int sw = std::max(220, static_cast<int>(srect.right - srect.left) - 16);
+        const int sh = std::max(120, static_cast<int>(srect.bottom - srect.top) - 12);
 
+        const int row_step = (sh < 265) ? 24 : 27;
         int y = sy;
-        MoveWindow(GetDlgItem(p, IDC_BLD_RAD_ANY), sx, y, 130, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_RAD_MULTI), sx + 136, y, 92, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_X64), sx + 234, y - 1, 56, 23, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_X86), sx + 294, y - 1, 56, 23, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_ADD_ARCH), sx + 356, y - 1, 86, 23, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_REM_ARCH), sx + 446, y - 1, 86, 23, TRUE);
+        const int r1_w = (sw < 480) ? 104 : 126;
+        const int r2_w = (sw < 480) ? 74 : 88;
+        const int ab_w = (sw < 480) ? 44 : 52;
+        const int add_w = (sw < 480) ? 68 : 82;
+        MoveWindow(GetDlgItem(p, IDC_BLD_RAD_ANY), sx, y, r1_w, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_RAD_MULTI), sx + r1_w + 4, y, r2_w, 22, TRUE);
+        int ax = sx + r1_w + r2_w + 10;
+        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_X64), ax, y - 1, ab_w, 23, TRUE); ax += ab_w + 4;
+        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_X86), ax, y - 1, ab_w, 23, TRUE); ax += ab_w + 6;
+        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_ADD_ARCH), ax, y - 1, add_w, 23, TRUE); ax += add_w + 4;
+        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_REM_ARCH), ax, y - 1, std::max(54, std::min(add_w, sx + sw - ax)), 23, TRUE);
 
-        y += 30;
-        MoveWindow(GetDlgItem(p, IDC_BLD_DROP_LBL), sx, y, sw - 110, 24, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_BROWSE), sx + sw - 104, y, 104, 24, TRUE);
+        y += row_step;
+        const int rbw = (sw < 480) ? 98 : 124;
+        MoveWindow(GetDlgItem(p, IDC_BLD_DROP_LBL), sx, y, std::max(100, sw - rbw - 6), 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_BROWSE), sx + sw - rbw, y - 1, rbw, 23, TRUE);
 
-        const int lw = 104;
-        const int rbw = 128;
-        const int ew = std::max(140, sw - lw - rbw - 12);
+        const int lw = (sw < 480) ? 84 : 102;
+        const int ew = std::max(80, sw - lw - rbw - 10);
 
-        y += 32;
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_URL), sx, y, lw, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_URL), sx + lw + 4, y, ew, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_FETCH), sx + sw - rbw, y - 1, rbw, 24, TRUE);
+        y += row_step + 2;
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_URL), sx, y, lw, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_URL), sx + lw + 4, y, ew, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_FETCH), sx + sw - rbw, y - 1, rbw, 23, TRUE);
 
-        y += 28;
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_SHA), sx, y, lw, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_SHA), sx + lw + 4, y, ew, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_HASH), sx + sw - rbw, y - 1, rbw, 24, TRUE);
+        y += row_step;
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_SHA), sx, y, lw, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_SHA), sx + lw + 4, y, ew, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_BTN_HASH), sx + sw - rbw, y - 1, rbw, 23, TRUE);
 
-        y += 28;
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_TYPE), sx, y, lw, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_CMB_TYPE), sx + lw + 4, y, 92, 120, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_DETECTED), sx + lw + 104, y, sw - lw - 104, 22, TRUE);
+        y += row_step;
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_TYPE), sx, y, lw, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_CMB_TYPE), sx + lw + 4, y, 86, 120, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_DETECTED), sx + lw + 96, y, std::max(40, sw - lw - 96), 21, TRUE);
 
-        y += 28;
-        const int half_w = std::max(120, (sw - lw - 196));
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_OPTS), sx, y, lw, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_OPTS), sx + lw + 4, y, half_w, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_CPU), sx + lw + half_w + 14, y, 64, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_CMB_CPU), sx + lw + half_w + 80, y, sw - (lw + half_w + 80), 180, TRUE);
+        y += row_step;
+        const int cpu_lbl_w = 58;
+        const int cpu_cmb_w = (sw < 480) ? 96 : 118;
+        const int half_w = std::max(60, sw - lw - cpu_lbl_w - cpu_cmb_w - 18);
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_OPTS), sx, y, lw, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_OPTS), sx + lw + 4, y, half_w, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_CPU), sx + lw + half_w + 10, y, cpu_lbl_w, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_CMB_CPU), sx + sw - cpu_cmb_w, y, cpu_cmb_w, 180, TRUE);
 
-        y += 28;
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_INSTDIR), sx, y, lw, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_INSTDIR), sx + lw + 4, y, sw - lw - 4, 22, TRUE);
+        y += row_step;
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_INSTDIR), sx, y, lw, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_INSTDIR), sx + lw + 4, y, std::max(80, sw - lw - 4), 21, TRUE);
 
-        y += 28;
-        const int dw = std::max(120, (sw - lw - 176));
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_DREG), sx, y, lw, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_DREG), sx + lw + 4, y, dw, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_CHK_REBOOT), sx + sw - 166, y, 166, 22, TRUE);
+        y += row_step;
+        const int reb_w = (sw < 480) ? 132 : 162;
+        const int dw = std::max(60, sw - lw - reb_w - 10);
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_DREG), sx, y, lw, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_DREG), sx + lw + 4, y, dw, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_CHK_REBOOT), sx + sw - reb_w, y, reb_w, 21, TRUE);
 
-        y += 28;
-        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_DFILE), sx, y, lw, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_DFILE), sx + lw + 4, y, sw - lw - 4, 22, TRUE);
+        y += row_step;
+        MoveWindow(GetDlgItem(p, IDC_BLD_LBL_DFILE), sx, y, lw, 21, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_BLD_EDIT_DFILE), sx + lw + 4, y, std::max(80, sw - lw - 4), 21, TRUE);
 
-        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_MIN_OCA), sx, sy, 140, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_MIN_OCA), sx + 144, sy, 140, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_REQ), sx, sy + 32, sw, 18, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_REQ), sx, sy + 52, sw, 64, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_OPT), sx, sy + 124, sw, 18, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_OPT), sx, sy + 144, sw, 64, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_HINT), sx, sy + 214, sw, 20, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_MIN_OCA), sx, sy, 130, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_MIN_OCA), sx + 134, sy, 130, 22, TRUE);
+        const int dep_h = std::max(40, (sh - 96) / 2);
+        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_REQ), sx, sy + 28, sw, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_REQ), sx, sy + 48, sw, dep_h, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_OPT), sx, sy + 54 + dep_h, sw, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_EDIT_OPT), sx, sy + 74 + dep_h, sw, dep_h, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_DEP_LBL_HINT), sx, sy + 78 + dep_h * 2, sw, 18, TRUE);
 
-        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_ISPOOF), sx, sy, 155, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_ISPOOF), sx + 160, sy, 180, 160, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_RSPOOF), sx, sy + 30, 155, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_RSPOOF), sx + 160, sy + 30, 180, 160, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_CHK_WINED3D), sx + 160, sy + 62, 200, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_LAYERS), sx, sy + 94, 155, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_EDIT_LAYERS), sx + 160, sy + 94, sw - 160, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_TARGETS), sx, sy + 126, 155, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_OCA_EDIT_TARGETS), sx + 160, sy + 126, sw - 160, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_ISPOOF), sx, sy, 145, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_ISPOOF), sx + 150, sy, std::min(180, std::max(80, sw - 150)), 160, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_RSPOOF), sx, sy + 28, 145, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_CMB_RSPOOF), sx + 150, sy + 28, std::min(180, std::max(80, sw - 150)), 160, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_CHK_WINED3D), sx + 150, sy + 56, std::max(120, sw - 150), 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_LAYERS), sx, sy + 86, 145, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_EDIT_LAYERS), sx + 150, sy + 86, std::max(80, sw - 150), 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_LBL_TARGETS), sx, sy + 116, 145, 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_OCA_EDIT_TARGETS), sx + 150, sy + 116, std::max(80, sw - 150), 22, TRUE);
 
-        const int ss_lw = std::max(180, sw * 52 / 100);
-        const int ss_lh = std::max(100, sh - 34);
+        const int ss_lw = std::max(120, sw * 50 / 100);
+        const int ss_lh = std::max(80, sh - 32);
         MoveWindow(GetDlgItem(p, IDC_SS_LIST), sx, sy, ss_lw, ss_lh, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_SS_PREVIEW), sx + ss_lw + 10, sy, sw - ss_lw - 10, ss_lh, TRUE);
-        const int sby = sy + ss_lh + 8;
-        MoveWindow(GetDlgItem(p, IDC_SS_BTN_ADD_FILE), sx, sby, 84, 24, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_SS_BTN_ADD_URL), sx + 88, sby, 82, 24, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_SS_BTN_UP), sx + 174, sby, 48, 24, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_SS_BTN_DOWN), sx + 226, sby, 54, 24, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_SS_BTN_REMOVE), sx + 284, sby, 68, 24, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_SS_BTN_TOML), sx + sw - 108, sby, 108, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_SS_PREVIEW), sx + ss_lw + 8, sy, std::max(60, sw - ss_lw - 8), ss_lh, TRUE);
+        const int sby = sy + ss_lh + 6;
+        MoveWindow(GetDlgItem(p, IDC_SS_BTN_ADD_FILE), sx, sby, 76, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_SS_BTN_ADD_URL), sx + 80, sby, 74, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_SS_BTN_UP), sx + 158, sby, 42, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_SS_BTN_DOWN), sx + 204, sby, 48, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_SS_BTN_REMOVE), sx + 256, sby, 62, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_SS_BTN_TOML), sx + sw - 98, sby, 98, 24, TRUE);
 
         MoveWindow(GetDlgItem(p, IDC_PKG_BTN_REVERT), w - pad - 210, btn_y, 92, 24, TRUE);
         MoveWindow(GetDlgItem(p, IDC_PKG_BTN_SAVE), w - pad - 112, btn_y, 112, 24, TRUE);
+
+        SetWindowPos(GetDlgItem(p, IDC_PKG_SUBTAB), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(GetDlgItem(p, IDC_PKG_GRP_IDENT), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     void refresh_packages_texts(RepoApp& app) {

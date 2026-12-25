@@ -202,6 +202,7 @@ namespace ocapps::repo_gui {
     struct RepoGuiSettings {
         LANGID language = 0;
         bool auto_extract_icon = true;
+        int tree_width = 240;
         std::vector<std::wstring> recent_repos;
     };
 
@@ -231,6 +232,10 @@ namespace ocapps::repo_gui {
         HIMAGELIST tree_icons = nullptr;
         int img_folder = 0;
         int img_pkg_default = 1;
+        int splitter_x = 248;
+        int splitter_top = 8;
+        int splitter_bot = 400;
+        bool dragging_splitter = false;
         std::string sel_cat_id;
         std::string sel_pkg_id;
         bool has_edit_pkg = false;

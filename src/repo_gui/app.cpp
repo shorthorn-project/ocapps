@@ -32,7 +32,51 @@ namespace ocapps::repo_gui {
         constexpr wchar_t kPromptClass[] = L"OcappsRepoPromptDlg";
         constexpr wchar_t kTomlClass[] = L"OcappsRepoTomlDlg";
 
-        void try_enable_tab_theme(HWND) {}
+        bool is_app_themed() {
+            HMODULE uxt = LoadLibraryW(L"uxtheme.dll");
+            if (!uxt) return false;
+            using IsAppThemed_t = BOOL(WINAPI*)();
+            auto fn = reinterpret_cast<IsAppThemed_t>(reinterpret_cast<void*>(GetProcAddress(uxt, "IsAppThemed")));
+            const bool themed = fn ? (fn() != FALSE) : false;
+            FreeLibrary(uxt);
+            return themed;
+        }
+
+        COLORREF page_bg_color() {
+            static const bool themed = is_app_themed();
+            return GetSysColor(themed ? COLOR_WINDOW : COLOR_BTNFACE);
+        }
+
+        HBRUSH page_bg_brush() {
+            static const bool themed = is_app_themed();
+            return GetSysColorBrush(themed ? COLOR_WINDOW : COLOR_BTNFACE);
+        }
+
+        void exclude_opaque_children(HWND parent, HDC hdc) {
+            for (HWND ch = GetWindow(parent, GW_CHILD); ch; ch = GetWindow(ch, GW_HWNDNEXT)) {
+                if (!IsWindowVisible(ch)) continue;
+                wchar_t cls[32]{};
+                GetClassNameW(ch, cls, 32);
+                const DWORD style = static_cast<DWORD>(GetWindowLongW(ch, GWL_STYLE));
+                if (_wcsicmp(cls, L"Static") == 0) continue;
+                if (_wcsicmp(cls, L"SysTabControl32") == 0) continue;
+                if (_wcsicmp(cls, L"Button") == 0) {
+                    const DWORD btype = style & BS_TYPEMASK;
+                    if (btype == BS_GROUPBOX || btype == BS_AUTOCHECKBOX || btype == BS_CHECKBOX ||
+                        ((btype == BS_AUTORADIOBUTTON || btype == BS_RADIOBUTTON) && !(style & BS_PUSHLIKE))) {
+                        continue;
+                    }
+                }
+                RECT r{};
+                GetWindowRect(ch, &r);
+                MapWindowPoints(nullptr, parent, reinterpret_cast<LPPOINT>(&r), 2);
+                if (_wcsicmp(cls, L"ComboBox") == 0) {
+                    const int bar_h = static_cast<int>(SendMessageW(ch, CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0)) + 6;
+                    r.bottom = r.top + std::max(20, bar_h);
+                }
+                ExcludeClipRect(hdc, r.left, r.top, r.right, r.bottom);
+            }
+        }
 
         struct PromptState {
             bool two_fields = false;
@@ -213,6 +257,68 @@ namespace ocapps::repo_gui {
                 if (hwnd == app->page_packages) return handle_packages_notify(*app, nm);
                 if (hwnd == app->page_repository) return handle_repository_notify(*app, nm);
             }
+            if (msg == WM_SETCURSOR && hwnd == app->page_packages && LOWORD(lp) == HTCLIENT) {
+                POINT pt{};
+                GetCursorPos(&pt);
+                ScreenToClient(hwnd, &pt);
+                if (pt.x >= app->splitter_x - 3 && pt.x <= app->splitter_x + 9 &&
+                    pt.y >= app->splitter_top && pt.y <= app->splitter_bot) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                    return TRUE;
+                }
+            }
+            if (msg == WM_LBUTTONDOWN && hwnd == app->page_packages) {
+                const int mx = static_cast<short>(LOWORD(lp));
+                const int my = static_cast<short>(HIWORD(lp));
+                if (mx >= app->splitter_x - 3 && mx <= app->splitter_x + 9 &&
+                    my >= app->splitter_top && my <= app->splitter_bot) {
+                    app->dragging_splitter = true;
+                    SetCapture(hwnd);
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                    return 0;
+                }
+            }
+            if (msg == WM_MOUSEMOVE && hwnd == app->page_packages && app->dragging_splitter) {
+                RECT rc{};
+                GetClientRect(hwnd, &rc);
+                const int mx = static_cast<short>(LOWORD(lp));
+                const int max_w = std::max(160, static_cast<int>(rc.right) - 380);
+                const int next_w = std::clamp(mx - 8, 150, max_w);
+                if (next_w != app->settings.tree_width) {
+                    app->settings.tree_width = next_w;
+                    layout_packages_tab(*app, rc.right, rc.bottom);
+                    RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+                }
+                return 0;
+            }
+            if (msg == WM_LBUTTONUP && hwnd == app->page_packages && app->dragging_splitter) {
+                app->dragging_splitter = false;
+                ReleaseCapture();
+                app->save_settings();
+                return 0;
+            }
+            if (msg == WM_CAPTURECHANGED && app->dragging_splitter) {
+                app->dragging_splitter = false;
+                return 0;
+            }
+            if (msg == WM_PAINT && hwnd == app->page_packages) {
+                PAINTSTRUCT ps{};
+                HDC hdc = BeginPaint(hwnd, &ps);
+                RECT gr{app->splitter_x + 3, app->splitter_top + 4, app->splitter_x + 5, app->splitter_bot - 4};
+                DrawEdge(hdc, &gr, EDGE_ETCHED, BF_LEFT);
+                EndPaint(hwnd, &ps);
+                return 0;
+            }
+            if (msg == WM_ERASEBKGND) {
+                auto* hdc = reinterpret_cast<HDC>(wp);
+                RECT rc{};
+                GetClientRect(hwnd, &rc);
+                const int saved = SaveDC(hdc);
+                exclude_opaque_children(hwnd, hdc);
+                FillRect(hdc, &rc, page_bg_brush());
+                RestoreDC(hdc, saved);
+                return 1;
+            }
             if (msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLORBTN) {
                 auto* hdc = reinterpret_cast<HDC>(wp);
                 auto* ctrl = reinterpret_cast<HWND>(lp);
@@ -221,10 +327,12 @@ namespace ocapps::repo_gui {
                     SetTextColor(hdc, RGB(0, 128, 0));
                 } else if (cid == IDC_INSP_LBL_TIP || cid == IDC_DEP_LBL_HINT || cid == IDC_INSP_LBL_DIM) {
                     SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT));
+                } else {
+                    SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
                 }
                 SetBkMode(hdc, OPAQUE);
-                SetBkColor(hdc, GetSysColor(COLOR_BTNFACE));
-                return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
+                SetBkColor(hdc, page_bg_color());
+                return reinterpret_cast<LRESULT>(page_bg_brush());
             }
             return DefWindowProcW(hwnd, msg, wp, lp);
         }
@@ -277,17 +385,14 @@ namespace ocapps::repo_gui {
                                                       reinterpret_cast<HMENU>(IDC_STATUS_BAR), app->instance, nullptr);
 
                     app->page_packages = CreateWindowExW(WS_EX_CONTROLPARENT, kPageClass, L"",
-                                                         WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                                                         WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
                                                          0, 0, 100, 100, hwnd, nullptr, app->instance, app);
                     app->page_inspector = CreateWindowExW(WS_EX_CONTROLPARENT, kPageClass, L"",
-                                                          WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                                                          WS_CHILD | WS_CLIPSIBLINGS,
                                                           0, 0, 100, 100, hwnd, nullptr, app->instance, app);
                     app->page_repository = CreateWindowExW(WS_EX_CONTROLPARENT, kPageClass, L"",
-                                                           WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                                                           WS_CHILD | WS_CLIPSIBLINGS,
                                                            0, 0, 100, 100, hwnd, nullptr, app->instance, app);
-                    try_enable_tab_theme(app->page_packages);
-                    try_enable_tab_theme(app->page_inspector);
-                    try_enable_tab_theme(app->page_repository);
 
                     create_packages_tab(*app);
                     create_inspector_tab(*app);
@@ -305,12 +410,12 @@ namespace ocapps::repo_gui {
                 }
                 case WM_GETMINMAXINFO: {
                     auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
-                    mmi->ptMinTrackSize.x = 860;
-                    mmi->ptMinTrackSize.y = 600;
+                    mmi->ptMinTrackSize.x = 640;
+                    mmi->ptMinTrackSize.y = 460;
                     return 0;
                 }
                 case WM_SIZE:
-                    if (app) app->layout();
+                    if (app && wp != SIZE_MINIMIZED) app->layout();
                     return 0;
                 case WM_DROPFILES: {
                     if (!app) break;
@@ -878,6 +983,8 @@ namespace ocapps::repo_gui {
 
         settings.language = static_cast<LANGID>(GetPrivateProfileIntW(L"General", L"Language", 0, ini.c_str()));
         settings.auto_extract_icon = GetPrivateProfileIntW(L"General", L"AutoExtractIcon", 1, ini.c_str()) != 0;
+        settings.tree_width = std::clamp<int>(
+            static_cast<int>(GetPrivateProfileIntW(L"General", L"TreeWidth", 240, ini.c_str())), 150, 480);
         settings.recent_repos.clear();
         for (int i = 0; i < 5; ++i) {
             const std::wstring key = L"Path" + std::to_wstring(i);
@@ -892,6 +999,7 @@ namespace ocapps::repo_gui {
         const std::wstring ini = ini_path.wstring();
         WritePrivateProfileStringW(L"General", L"Language", std::to_wstring(settings.language).c_str(), ini.c_str());
         WritePrivateProfileStringW(L"General", L"AutoExtractIcon", settings.auto_extract_icon ? L"1" : L"0", ini.c_str());
+        WritePrivateProfileStringW(L"General", L"TreeWidth", std::to_wstring(settings.tree_width).c_str(), ini.c_str());
         for (int i = 0; i < 5; ++i) {
             const std::wstring key = L"Path" + std::to_wstring(i);
             const wchar_t* v = (static_cast<size_t>(i) < settings.recent_repos.size())
@@ -1166,6 +1274,8 @@ namespace ocapps::repo_gui {
         layout_packages_tab(*this, pw, ph);
         layout_inspector_tab(*this, pw, ph);
         layout_repository_tab(*this, pw, ph);
+        HWND cur = (active_tab == 0) ? page_packages : (active_tab == 1 ? page_inspector : page_repository);
+        RedrawWindow(cur, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
 
     void RepoApp::switch_tab(int idx) {
@@ -1233,10 +1343,15 @@ namespace ocapps::repo_gui {
         tc.lpszClassName = kTomlClass;
         RegisterClassExW(&tc);
 
+        RECT wa{0, 0, 1024, 768};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+        const int init_w = std::clamp(920, 640, std::max(640, static_cast<int>(wa.right - wa.left) - 40));
+        const int init_h = std::clamp(620, 460, std::max(460, static_cast<int>(wa.bottom - wa.top) - 40));
+
         const std::wstring title = tr(IDS_APP_TITLE);
         HWND hwnd = CreateWindowExW(0, kMainClass, title.c_str(),
                                     WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                                    CW_USEDEFAULT, CW_USEDEFAULT, 980, 670,
+                                    CW_USEDEFAULT, CW_USEDEFAULT, init_w, init_h,
                                     nullptr, nullptr, app.instance, &app);
         if (!hwnd) {
             CoUninitialize();

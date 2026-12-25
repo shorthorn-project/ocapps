@@ -113,26 +113,27 @@ namespace ocapps::repo_gui {
         MoveWindow(GetDlgItem(p, IDC_INSP_BTN_RUN), w - pad - 84, top_y - 1, 84, 24, TRUE);
         MoveWindow(GetDlgItem(p, IDC_INSP_LBL_TIP), pad + 128, top_y + 26, w - pad * 2 - 128, 18, TRUE);
 
-        const int grp_y = top_y + 48;
-        const int grp_h = std::max(240, h - grp_y - 44);
-        const int left_w = std::max(330, (w - pad * 3) * 44 / 100);
+        const int grp_y = top_y + 46;
+        const int grp_h = std::max(210, h - grp_y - 42);
+        const int left_w = std::max(250, (w - pad * 3) * 44 / 100);
         const int right_x = pad * 2 + left_w;
-        const int right_w = std::max(260, w - right_x - pad);
+        const int right_w = std::max(200, w - right_x - pad);
 
         MoveWindow(GetDlgItem(p, IDC_INSP_GRP_SUM), pad, grp_y, left_w, grp_h, TRUE);
-        const int ix = pad + 14;
-        int iy = grp_y + 22;
+        const int ix = pad + 12;
+        int iy = grp_y + 20;
         MoveWindow(GetDlgItem(p, IDC_INSP_ICON_BOX), ix, iy, 68, 68, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_INSP_BTN_SAVE_PNG), ix + 80, iy + 6, 110, 24, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_INSP_LBL_DIM), ix + 80, iy + 36, 140, 18, TRUE);
-        iy += 82;
+        MoveWindow(GetDlgItem(p, IDC_INSP_BTN_SAVE_PNG), ix + 78, iy + 6, 104, 24, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_INSP_LBL_DIM), ix + 78, iy + 36, std::max(80, left_w - 96), 18, TRUE);
+        iy += 76;
 
-        const int kw = 122;
-        const int vw = std::max(100, left_w - kw - 32);
+        const int row_h = (grp_h < 310) ? 20 : 23;
+        const int kw = 114;
+        const int vw = std::max(80, left_w - kw - 26);
         auto row = [&](int kid, int vid) {
-            MoveWindow(GetDlgItem(p, kid), ix, iy, kw, 20, TRUE);
-            MoveWindow(GetDlgItem(p, vid), ix + kw, iy, vw, 20, TRUE);
-            iy += 24;
+            MoveWindow(GetDlgItem(p, kid), ix, iy, kw, 19, TRUE);
+            MoveWindow(GetDlgItem(p, vid), ix + kw, iy, vw, 19, TRUE);
+            iy += row_h;
         };
         row(IDC_INSP_LBL_K_PE, IDC_INSP_LBL_V_PE);
         row(IDC_INSP_LBL_K_ARCH, IDC_INSP_LBL_V_ARCH);
@@ -142,20 +143,22 @@ namespace ocapps::repo_gui {
         row(IDC_INSP_LBL_K_XCPU, IDC_INSP_LBL_V_XCPU);
         row(IDC_INSP_LBL_K_CPUID, IDC_INSP_LBL_V_CPUID);
 
-        iy += 4;
-        MoveWindow(GetDlgItem(p, IDC_INSP_LBL_K_SHA), ix, iy, kw, 20, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_INSP_EDIT_V_SHA), ix, iy + 22, left_w - 94, 22, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_INSP_BTN_COPY_SHA), pad + left_w - 74, iy + 21, 62, 24, TRUE);
+        iy += 2;
+        MoveWindow(GetDlgItem(p, IDC_INSP_LBL_K_SHA), ix, iy, kw, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_INSP_EDIT_V_SHA), ix, iy + 20, std::max(90, left_w - 90), 22, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_INSP_BTN_COPY_SHA), pad + left_w - 72, iy + 19, 60, 24, TRUE);
 
         MoveWindow(GetDlgItem(p, IDC_INSP_GRP_IMP), right_x, grp_y, right_w, grp_h, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_INSP_LBL_K_DEPS), right_x + 12, grp_y + 22, 165, 18, TRUE);
-        MoveWindow(GetDlgItem(p, IDC_INSP_LBL_V_DEPS), right_x + 180, grp_y + 22, right_w - 194, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_INSP_LBL_K_DEPS), right_x + 10, grp_y + 20, 155, 18, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_INSP_LBL_V_DEPS), right_x + 168, grp_y + 20, std::max(60, right_w - 180), 18, TRUE);
         HWND lv = GetDlgItem(p, IDC_INSP_LIST_DLL);
-        MoveWindow(lv, right_x + 12, grp_y + 46, right_w - 24, grp_h - 60, TRUE);
-        ListView_SetColumnWidth(lv, 0, std::max(140, right_w - 180));
-        ListView_SetColumnWidth(lv, 1, 130);
+        MoveWindow(lv, right_x + 10, grp_y + 42, std::max(120, right_w - 20), std::max(80, grp_h - 54), TRUE);
+        ListView_SetColumnWidth(lv, 0, std::max(100, right_w - 165));
+        ListView_SetColumnWidth(lv, 1, 120);
 
-        MoveWindow(GetDlgItem(p, IDC_INSP_BTN_CREATE), w - pad - 250, h - 34, 250, 26, TRUE);
+        MoveWindow(GetDlgItem(p, IDC_INSP_BTN_CREATE), w - pad - 246, h - 34, 246, 26, TRUE);
+        SetWindowPos(GetDlgItem(p, IDC_INSP_GRP_SUM), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(GetDlgItem(p, IDC_INSP_GRP_IMP), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     void refresh_inspector_texts(RepoApp& app) {

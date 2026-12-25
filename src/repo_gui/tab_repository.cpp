@@ -148,9 +148,12 @@ namespace ocapps::repo_gui {
         MoveWindow(GetDlgItem(p, IDC_REPO_LBL_VERIFY), pad + 368, url_y + 20, std::max(100, gw - 380), 22, TRUE);
 
         HWND lv_url = GetDlgItem(p, IDC_REPO_LIST_URLS);
-        MoveWindow(lv_url, pad + 12, url_y + 50, gw - 24, std::max(80, url_h - 62), TRUE);
-        const int uw = std::max(160, gw - 24 - 130 - 56 - 110 - 86 - 24);
+        MoveWindow(lv_url, pad + 12, url_y + 50, gw - 24, std::max(60, url_h - 62), TRUE);
+        const int uw = std::max(120, gw - 24 - 130 - 56 - 110 - 86 - 24);
         ListView_SetColumnWidth(lv_url, 2, uw);
+        SetWindowPos(GetDlgItem(p, IDC_REPO_GRP_META), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(GetDlgItem(p, IDC_REPO_GRP_CATS), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(GetDlgItem(p, IDC_REPO_GRP_URL), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     void refresh_repository_texts(RepoApp& app) {
