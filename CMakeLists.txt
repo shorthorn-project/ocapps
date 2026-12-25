@@ -258,8 +258,11 @@ if(WIN32)
         src/gui/i18n.cpp
         src/gui/settings.cpp
         src/gui/markdown.cpp
+        src/gui/media.cpp
         src/gui/tray.cpp
         src/gui/app.cpp
+        src/gui/tile_view.cpp
+        src/gui/details_view.cpp
         src/gui/tab_catalog.cpp
         src/gui/tab_installed.cpp
         src/gui/tab_oca.cpp
@@ -274,6 +277,7 @@ if(WIN32)
         set_source_files_properties(resources/ocapps.rc PROPERTIES COMPILE_FLAGS "-c 65001")
     endif()
     add_executable(ocapps WIN32 ${OCAPPS_SOURCES})
+    target_include_directories(ocapps PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
     target_link_libraries(ocapps PRIVATE
         ocapps_core
         rebuildTUI::rebuildTUI

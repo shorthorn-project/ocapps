@@ -76,6 +76,8 @@ namespace ocapps::model {
         std::string name;
         std::string version;
         std::string description;
+        std::string icon;
+        std::vector<std::string> screenshots;
         std::string url;
         std::string sha256;
         std::string options;

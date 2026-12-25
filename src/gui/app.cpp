@@ -146,7 +146,7 @@ namespace ocapps::gui {
                 if (_wcsicmp(cls, L"Button") == 0) {
                     const DWORD btype = style & BS_TYPEMASK;
                     if (btype == BS_GROUPBOX || btype == BS_AUTOCHECKBOX || btype == BS_CHECKBOX ||
-                        btype == BS_AUTORADIOBUTTON || btype == BS_RADIOBUTTON) {
+                        ((btype == BS_AUTORADIOBUTTON || btype == BS_RADIOBUTTON) && !(style & BS_PUSHLIKE))) {
                         continue;
                     }
                 }
@@ -187,7 +187,7 @@ namespace ocapps::gui {
                 }
                 break;
             case WM_SETCURSOR:
-                if (st && hwnd == st->pages[0] && LOWORD(lParam) == HTCLIENT) {
+                if (st && hwnd == st->pages[0] && !st->details_open && LOWORD(lParam) == HTCLIENT) {
                     POINT pt{};
                     GetCursorPos(&pt);
                     ScreenToClient(hwnd, &pt);
@@ -199,7 +199,7 @@ namespace ocapps::gui {
                 }
                 break;
             case WM_LBUTTONDOWN:
-                if (st && hwnd == st->pages[0]) {
+                if (st && hwnd == st->pages[0] && !st->details_open) {
                     const int mx = static_cast<short>(LOWORD(lParam));
                     const int my = static_cast<short>(HIWORD(lParam));
                     if (mx >= st->splitter_x - 2 && mx <= st->splitter_x + 10 && my >= st->splitter_top &&
@@ -431,6 +431,15 @@ namespace ocapps::gui {
             case WM_APP_RESTORE:
                 if (st) restore_from_tray(*st);
                 return 0;
+            case WM_APP_MEDIA_READY: {
+                auto* src = reinterpret_cast<std::string*>(lParam);
+                if (st && src) {
+                    catalog_on_media_ready(*st, *src);
+                    details_view_on_media_ready(*st, *src);
+                }
+                delete src;
+                return 0;
+            }
             case WM_TIMER:
                 if (st) {
                     if (wParam == kTimerStartupCheck) {
@@ -523,6 +532,7 @@ namespace ocapps::gui {
                     if (st->oca_thread.joinable()) {
                         st->oca_thread.join();
                     }
+                    st->media_cache.shutdown();
                     tray_remove(*st);
                     save_window_placement(*st);
                 }
@@ -811,6 +821,8 @@ namespace ocapps::gui {
 
     void refresh_all_tabs(AppState& st) {
         st.state_db.load();
+        st.media_cache.set_insecure(st.settings.insecure);
+        st.media_cache.invalidate_pkg_icons();
         catalog_refresh(st);
         installed_refresh(st);
         oca_refresh(st);
@@ -987,6 +999,9 @@ namespace ocapps::gui {
         st.oca_canary =
             oca_releases::fetch_releases(oca_releases::Channel::Canary, st.ctx.cache_dir, oca_local_opts).releases;
 
+        st.media_cache.init(st.main_hwnd, WM_APP_MEDIA_READY, st.ctx.cache_dir, local_opts.ca_override,
+                            st.settings.insecure);
+
         catalog_create(st, st.pages[kTabCatalog]);
         installed_create(st, st.pages[kTabInstalled]);
         oca_create(st, st.pages[kTabOca]);
@@ -1015,17 +1030,25 @@ namespace ocapps::gui {
 
         MSG msg{};
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE && st.active_tab == kTabCatalog &&
+                details_view_handle_escape(st)) {
+                continue;
+            }
             if (hAccel && TranslateAcceleratorW(st.main_hwnd, hAccel, &msg)) {
                 continue;
             }
-            if (IsDialogMessageW(st.pages[st.active_tab], &msg)) {
+            if (IsDialogMessageW(st.details_open && st.active_tab == kTabCatalog ? st.details_hwnd
+                                                                                 : st.pages[st.active_tab],
+                                 &msg)) {
                 continue;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
 
+        st.media_cache.shutdown();
         if (hAccel) DestroyAcceleratorTable(hAccel);
+        if (st.pkg_icons_sm) ImageList_Destroy(st.pkg_icons_sm);
         if (st.tree_icons) ImageList_Destroy(st.tree_icons);
         if (st.mono_font) DeleteObject(st.mono_font);
         if (st.bold_font && st.bold_font != st.ui_font) DeleteObject(st.bold_font);

@@ -100,20 +100,38 @@ namespace ocapps::gui {
 
         void update_details_pane(AppState& st, int row_idx) {
             HWND p = st.pages[0];
+            HWND h_icon = GetDlgItem(p, IDC_CAT_DET_ICON);
             HWND h_title = GetDlgItem(p, IDC_CAT_DET_TITLE);
             HWND h_desc = GetDlgItem(p, IDC_CAT_DET_DESC);
             HWND h_meta = GetDlgItem(p, IDC_CAT_DET_META);
             HWND h_warn = GetDlgItem(p, IDC_CAT_DET_WARN);
+            HWND h_more = GetDlgItem(p, IDC_CAT_DET_MORE);
 
+            st.catalog_focused_row = row_idx;
             if (row_idx < 0 || static_cast<size_t>(row_idx) >= st.catalog_rows.size()) {
+                SendMessageW(h_icon, STM_SETICON, 0, 0);
                 SetWindowTextW(h_title, L"");
                 SetWindowTextW(h_desc, i18n::tr(IDS_DETAILS_SELECT_HINT).c_str());
                 SetWindowTextW(h_meta, L"");
                 SetWindowTextW(h_warn, L"");
+                SetWindowTextW(h_more, i18n::tr(IDS_BTN_DETAILS).c_str());
+                EnableWindow(h_more, FALSE);
                 return;
             }
             const auto& row = st.catalog_rows[static_cast<size_t>(row_idx)];
             const model::Package& eff = row.resolved.effective;
+            const auto inst_opt = st.state_db.get(row.pkg_id);
+            const auto icons = st.media_cache.get_or_build_pkg_icons(row.key, row.raw.icon, eff,
+                                                                     inst_opt ? &(*inst_opt) : nullptr);
+            SendMessageW(h_icon, STM_SETICON, reinterpret_cast<WPARAM>(icons.large_icon), 0);
+
+            if (!row.raw.screenshots.empty()) {
+                SetWindowTextW(
+                    h_more, i18n::tr_fmt(IDS_BTN_DETAILS_SS, {std::to_wstring(row.raw.screenshots.size())}).c_str());
+            } else {
+                SetWindowTextW(h_more, i18n::tr(IDS_BTN_DETAILS).c_str());
+            }
+            EnableWindow(h_more, TRUE);
 
             std::wstring title = i18n::utf8_to_wide(eff.name);
             if (!eff.version.empty()) {
@@ -197,11 +215,46 @@ namespace ocapps::gui {
             update_status_bar(st);
         }
 
+        void apply_catalog_view_mode(AppState& st) {
+            HWND p = st.pages[0];
+            const bool tiles = st.settings.catalog_tiles;
+            SendMessageW(GetDlgItem(p, IDC_CAT_VIEW_LIST), BM_SETCHECK, tiles ? BST_UNCHECKED : BST_CHECKED, 0);
+            SendMessageW(GetDlgItem(p, IDC_CAT_VIEW_TILES), BM_SETCHECK, tiles ? BST_CHECKED : BST_UNCHECKED, 0);
+            if (!st.details_open) {
+                ShowWindow(GetDlgItem(p, IDC_CAT_LIST), tiles ? SW_HIDE : SW_SHOW);
+                if (st.tile_hwnd) ShowWindow(st.tile_hwnd, tiles ? SW_SHOW : SW_HIDE);
+            }
+            if (tiles) tile_view_refresh(st);
+        }
+
+        void set_catalog_chrome_visible(AppState& st, bool visible) {
+            HWND p = st.pages[0];
+            const int sw = visible ? SW_SHOW : SW_HIDE;
+            const UINT ids[] = {
+                IDC_CAT_LBL_SEARCH, IDC_CAT_SEARCH, IDC_CAT_LBL_REPO, IDC_CAT_REPO, IDC_CAT_LBL_ARCH, IDC_CAT_ARCH,
+                IDC_CAT_HIDE_INCOMP, IDC_CAT_VIEW_LIST, IDC_CAT_VIEW_TILES, IDC_CAT_SYNC, IDC_CAT_TREE,
+                IDC_CAT_DETAILS_GRP, IDC_CAT_DET_ICON, IDC_CAT_DET_TITLE, IDC_CAT_DET_DESC, IDC_CAT_DET_META,
+                IDC_CAT_DET_WARN, IDC_CAT_DET_MORE, IDC_CAT_SILENT, IDC_CAT_NORESTART, IDC_CAT_DOWNLOAD,
+                IDC_CAT_INSTALL};
+            for (UINT cid : ids) {
+                ShowWindow(GetDlgItem(p, cid), sw);
+            }
+            if (visible) {
+                apply_catalog_view_mode(st);
+            } else {
+                ShowWindow(GetDlgItem(p, IDC_CAT_LIST), SW_HIDE);
+                if (st.tile_hwnd) ShowWindow(st.tile_hwnd, SW_HIDE);
+            }
+        }
+
         void populate_list(AppState& st) {
             HWND lv = GetDlgItem(st.pages[0], IDC_CAT_LIST);
             st.populating_catalog = true;
             SendMessageW(lv, WM_SETREDRAW, FALSE, 0);
             ListView_DeleteAllItems(lv);
+            if (st.pkg_icons_sm) {
+                ImageList_RemoveAll(st.pkg_icons_sm);
+            }
             st.catalog_rows.clear();
 
             const std::string query = i18n::wide_to_utf8(get_window_text(GetDlgItem(st.pages[0], IDC_CAT_SEARCH)));
@@ -268,9 +321,17 @@ namespace ocapps::gui {
                         else status_w = i18n::tr(IDS_STATUS_READY_PKG);
                         std::wstring repo_w = i18n::utf8_to_wide(r.id);
 
+                        const auto inst_rec = st.state_db.get(pkg.id);
+                        const auto icons = st.media_cache.get_or_build_pkg_icons(
+                            key, pkg.icon, row.resolved.effective, inst_rec ? &(*inst_rec) : nullptr);
+                        const int img_idx =
+                            (st.pkg_icons_sm && icons.small_icon) ? ImageList_AddIcon(st.pkg_icons_sm, icons.small_icon)
+                                                                  : -1;
+
                         LVITEMW item{};
-                        item.mask = LVIF_TEXT | LVIF_PARAM;
+                        item.mask = LVIF_TEXT | LVIF_PARAM | (img_idx >= 0 ? LVIF_IMAGE : 0);
                         item.iItem = idx;
+                        item.iImage = img_idx;
                         item.pszText = name_w.data();
                         item.lParam = idx;
                         ListView_InsertItem(lv, &item);
@@ -296,6 +357,18 @@ namespace ocapps::gui {
                 update_details_pane(st, 0);
             } else {
                 update_details_pane(st, -1);
+            }
+            tile_view_refresh(st);
+            if (st.details_open) {
+                bool found = false;
+                for (const auto& r : st.catalog_rows) {
+                    if (r.key == st.details_pkg_key) {
+                        details_view_show(st, r);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) catalog_close_details(st);
             }
             update_install_button(st);
         }
@@ -334,6 +407,8 @@ namespace ocapps::gui {
         mk(L"STATIC", SS_CENTERIMAGE, 0, IDC_CAT_LBL_ARCH);
         mk(L"COMBOBOX", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 0, IDC_CAT_ARCH);
         mk(L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, 0, IDC_CAT_HIDE_INCOMP);
+        mk(L"BUTTON", WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON | BS_PUSHLIKE, 0, IDC_CAT_VIEW_LIST);
+        mk(L"BUTTON", WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE, 0, IDC_CAT_VIEW_TILES);
         mk(L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_CAT_SYNC);
 
         HWND tree = mk(WC_TREEVIEWW,
@@ -343,21 +418,30 @@ namespace ocapps::gui {
             TreeView_SetImageList(tree, st.tree_icons, TVSIL_NORMAL);
         }
 
+        st.pkg_icons_sm = ImageList_Create(16, 16, ILC_COLOR32 | ILC_MASK, 16, 16);
         HWND lv = mk(WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SINGLESEL, WS_EX_CLIENTEDGE,
                      IDC_CAT_LIST);
         ListView_SetExtendedListViewStyle(lv, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_CHECKBOXES);
+        if (st.pkg_icons_sm) {
+            ListView_SetImageList(lv, st.pkg_icons_sm, LVSIL_SMALL);
+        }
         set_lv_column(lv, 0, L"", 210);
         set_lv_column(lv, 1, L"", 85);
         set_lv_column(lv, 2, L"", 55);
         set_lv_column(lv, 3, L"", 85);
         set_lv_column(lv, 4, L"", 85);
 
+        st.tile_hwnd = tile_view_create(st, parent, IDC_CAT_TILES);
+
         HWND grp = mk(L"BUTTON", BS_GROUPBOX, 0, IDC_CAT_DETAILS_GRP);
+        CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_ICON | SS_REALSIZEIMAGE, 0, 0, 48, 48, parent,
+                        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(IDC_CAT_DET_ICON)), hi, nullptr);
         HWND det_t = mk(L"STATIC", SS_NOPREFIX | SS_ENDELLIPSIS, 0, IDC_CAT_DET_TITLE);
         apply_font(det_t, st.bold_font);
         mk(L"STATIC", SS_NOPREFIX, 0, IDC_CAT_DET_DESC);
         mk(L"STATIC", SS_NOPREFIX | SS_ENDELLIPSIS, 0, IDC_CAT_DET_META);
         mk(L"STATIC", SS_NOPREFIX | SS_ENDELLIPSIS, 0, IDC_CAT_DET_WARN);
+        mk(L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_CAT_DET_MORE);
         SetWindowPos(grp, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
         mk(L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, 0, IDC_CAT_SILENT);
@@ -365,6 +449,8 @@ namespace ocapps::gui {
         mk(L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_CAT_DOWNLOAD);
         mk(L"BUTTON", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, IDC_CAT_INSTALL);
 
+        details_view_create(st, parent);
+        apply_catalog_view_mode(st);
         catalog_retranslate(st);
     }
 
@@ -390,23 +476,32 @@ namespace ocapps::gui {
         const int details_h = 114;
         const int list_h = std::max(80, body_h - details_h - 6);
         const int grp_y = body_y + list_h + 6;
-        const int det_x = right_x + 12;
-        const int det_w = std::max(100, right_w - 24);
+        const int icon_x = right_x + 12;
+        const int det_x = right_x + 68;
+        const int more_w = 104;
+        const int more_x = right_x + right_w - 10 - more_w;
+        const int det_top_w = std::max(80, more_x - det_x - 8);
+        const int det_full_w = std::max(100, right_w - 68 - 12);
 
         HWND h_tree = GetDlgItem(p, IDC_CAT_TREE);
         HWND h_list = GetDlgItem(p, IDC_CAT_LIST);
         HWND h_grp = GetDlgItem(p, IDC_CAT_DETAILS_GRP);
 
-        HDWP hdwp = BeginDeferWindowPos(7);
+        HDWP hdwp = BeginDeferWindowPos(10);
         if (hdwp) {
             constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
             hdwp = DeferWindowPos(hdwp, h_tree, nullptr, pad, body_y, tree_w, body_h, flags);
             hdwp = DeferWindowPos(hdwp, h_list, nullptr, right_x, body_y, right_w, list_h, flags);
+            if (st.tile_hwnd) {
+                hdwp = DeferWindowPos(hdwp, st.tile_hwnd, nullptr, right_x, body_y, right_w, list_h, flags);
+            }
             hdwp = DeferWindowPos(hdwp, h_grp, nullptr, right_x, grp_y, right_w, details_h, flags);
-            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_TITLE), nullptr, det_x, grp_y + 18, det_w, 18, flags);
-            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_DESC), nullptr, det_x, grp_y + 38, det_w, 30, flags);
-            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_META), nullptr, det_x, grp_y + 70, det_w, 16, flags);
-            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_WARN), nullptr, det_x, grp_y + 90, det_w, 16, flags);
+            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_ICON), nullptr, icon_x, grp_y + 24, 48, 48, flags);
+            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_TITLE), nullptr, det_x, grp_y + 18, det_top_w, 18, flags);
+            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_DESC), nullptr, det_x, grp_y + 38, det_top_w, 30, flags);
+            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_MORE), nullptr, more_x, grp_y + 20, more_w, 24, flags);
+            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_META), nullptr, det_x, grp_y + 70, det_full_w, 16, flags);
+            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_DET_WARN), nullptr, det_x, grp_y + 90, det_full_w, 16, flags);
             EndDeferWindowPos(hdwp);
         }
 
@@ -425,27 +520,31 @@ namespace ocapps::gui {
         const int top_y = 8;
         const int row_h = 22;
 
-        const int sync_w = 108;
-        const int hide_w = 148;
-        const int arch_lbl_w = 34;
-        const int arch_w = 88;
-        const int repo_lbl_w = 36;
-        const int repo_w = 114;
-        const int srch_lbl_w = 44;
+        const int sync_w = 92;
+        const int tiles_w = 48;
+        const int list_w = 44;
+        const int hide_w = 120;
+        const int arch_lbl_w = 32;
+        const int arch_w = 82;
+        const int repo_lbl_w = 34;
+        const int repo_w = 102;
+        const int srch_lbl_w = 42;
 
         const int sync_x = w - pad - sync_w;
-        const int hide_x = sync_x - 8 - hide_w;
-        const int arch_x = hide_x - 8 - arch_w;
+        const int tiles_x = sync_x - 6 - tiles_w;
+        const int list_x = tiles_x - list_w;
+        const int hide_x = list_x - 8 - hide_w;
+        const int arch_x = hide_x - 6 - arch_w;
         const int arch_lbl_x = arch_x - 2 - arch_lbl_w;
-        const int repo_x = arch_lbl_x - 8 - repo_w;
+        const int repo_x = arch_lbl_x - 6 - repo_w;
         const int repo_lbl_x = repo_x - 2 - repo_lbl_w;
         const int srch_x = pad + srch_lbl_w + 2;
-        const int srch_w = std::max(72, repo_lbl_x - 8 - srch_x);
+        const int srch_w = std::max(64, repo_lbl_x - 6 - srch_x);
 
         const int bot_h = 26;
         const int bot_y = h - pad - bot_h;
 
-        HDWP hdwp = BeginDeferWindowPos(12);
+        HDWP hdwp = BeginDeferWindowPos(14);
         if (hdwp) {
             constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
             hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_LBL_SEARCH), nullptr, pad, top_y, srch_lbl_w, row_h, flags);
@@ -455,6 +554,8 @@ namespace ocapps::gui {
             hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_LBL_ARCH), nullptr, arch_lbl_x, top_y, arch_lbl_w, row_h, flags);
             hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_ARCH), nullptr, arch_x, top_y, arch_w, 120, flags);
             hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_HIDE_INCOMP), nullptr, hide_x, top_y, hide_w, row_h, flags);
+            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_VIEW_LIST), nullptr, list_x, top_y - 1, list_w, 24, flags);
+            hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_VIEW_TILES), nullptr, tiles_x, top_y - 1, tiles_w, 24, flags);
             hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_SYNC), nullptr, sync_x, top_y - 1, sync_w, 24, flags);
             hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_SILENT), nullptr, pad, bot_y + 3, 132, 20, flags);
             hdwp = DeferWindowPos(hdwp, GetDlgItem(p, IDC_CAT_NORESTART), nullptr, pad + 138, bot_y + 3, 132, 20, flags);
@@ -464,6 +565,10 @@ namespace ocapps::gui {
         }
 
         catalog_layout_split(st, w, h);
+        if (st.details_hwnd) {
+            SetWindowPos(st.details_hwnd, HWND_TOP, 0, 0, w, h, SWP_NOACTIVATE);
+            details_view_layout(st, w, h);
+        }
     }
 
     void catalog_retranslate(AppState& st) {
@@ -472,8 +577,11 @@ namespace ocapps::gui {
         SetWindowTextW(GetDlgItem(p, IDC_CAT_LBL_REPO), i18n::tr(IDS_LBL_REPO).c_str());
         SetWindowTextW(GetDlgItem(p, IDC_CAT_LBL_ARCH), i18n::tr(IDS_LBL_ARCH).c_str());
         SetWindowTextW(GetDlgItem(p, IDC_CAT_HIDE_INCOMP), i18n::tr(IDS_HIDE_INCOMPAT).c_str());
+        SetWindowTextW(GetDlgItem(p, IDC_CAT_VIEW_LIST), i18n::tr(IDS_VIEW_LIST).c_str());
+        SetWindowTextW(GetDlgItem(p, IDC_CAT_VIEW_TILES), i18n::tr(IDS_VIEW_TILES).c_str());
         SetWindowTextW(GetDlgItem(p, IDC_CAT_SYNC), i18n::tr(IDS_BTN_SYNC_REPOS).c_str());
         SetWindowTextW(GetDlgItem(p, IDC_CAT_DETAILS_GRP), i18n::tr(IDS_GRP_PKG_DETAILS).c_str());
+        SetWindowTextW(GetDlgItem(p, IDC_CAT_DET_MORE), i18n::tr(IDS_BTN_DETAILS).c_str());
         SetWindowTextW(GetDlgItem(p, IDC_CAT_SILENT), i18n::tr(IDS_CHK_SILENT).c_str());
         SetWindowTextW(GetDlgItem(p, IDC_CAT_NORESTART), i18n::tr(IDS_CHK_NORESTART).c_str());
         SetWindowTextW(GetDlgItem(p, IDC_CAT_DOWNLOAD), i18n::tr(IDS_BTN_DOWNLOAD_ONLY).c_str());
@@ -488,6 +596,7 @@ namespace ocapps::gui {
             ListView_SetColumn(lv, i, &col);
         }
 
+        details_view_retranslate(st);
         catalog_refresh(st);
     }
 
@@ -537,6 +646,21 @@ namespace ocapps::gui {
             save_settings(st.settings);
             populate_list(st);
             return true;
+        case IDC_CAT_VIEW_LIST:
+            st.settings.catalog_tiles = false;
+            save_settings(st.settings);
+            apply_catalog_view_mode(st);
+            return true;
+        case IDC_CAT_VIEW_TILES:
+            st.settings.catalog_tiles = true;
+            save_settings(st.settings);
+            apply_catalog_view_mode(st);
+            return true;
+        case IDC_CAT_DET_MORE:
+            if (st.catalog_focused_row >= 0) {
+                catalog_open_details(st, st.catalog_focused_row);
+            }
+            return true;
         case IDC_CAT_SILENT:
             st.settings.silent = (SendMessageW(GetDlgItem(p, IDC_CAT_SILENT), BM_GETCHECK, 0, 0) == BST_CHECKED);
             save_settings(st.settings);
@@ -570,15 +694,19 @@ namespace ocapps::gui {
             run_download_flow(st, pkgs);
             return true;
         }
+        case IDM_CTX_DETAILS:
         case IDM_CTX_INSTALL:
         case IDM_CTX_DOWNLOAD:
         case IDM_CTX_UNINSTALL:
         case IDM_CTX_COPY_URL: {
-            HWND lv = GetDlgItem(p, IDC_CAT_LIST);
-            const int sel = ListView_GetNextItem(lv, -1, LVNI_SELECTED);
+            const int sel = st.settings.catalog_tiles
+                ? st.catalog_focused_row
+                : ListView_GetNextItem(GetDlgItem(p, IDC_CAT_LIST), -1, LVNI_SELECTED);
             if (sel < 0 || static_cast<size_t>(sel) >= st.catalog_rows.size()) return true;
             const auto& row = st.catalog_rows[static_cast<size_t>(sel)];
-            if (id == IDM_CTX_INSTALL) {
+            if (id == IDM_CTX_DETAILS) {
+                catalog_open_details(st, sel);
+            } else if (id == IDM_CTX_INSTALL) {
                 run_install_flow(st, {row.raw});
             } else if (id == IDM_CTX_DOWNLOAD) {
                 run_download_flow(st, {row.raw});
@@ -643,8 +771,7 @@ namespace ocapps::gui {
             if (hdr->code == NM_DBLCLK) {
                 const auto* nm = reinterpret_cast<const NMITEMACTIVATE*>(hdr);
                 if (nm->iItem >= 0 && static_cast<size_t>(nm->iItem) < st.catalog_rows.size()) {
-                    const BOOL cur = ListView_GetCheckState(hdr->hwndFrom, nm->iItem);
-                    ListView_SetCheckState(hdr->hwndFrom, nm->iItem, !cur);
+                    catalog_open_details(st, nm->iItem);
                 }
                 return true;
             }
@@ -684,21 +811,31 @@ namespace ocapps::gui {
 
     void catalog_on_context_menu(AppState& st, HWND target, int x, int y) {
         HWND lv = GetDlgItem(st.pages[0], IDC_CAT_LIST);
-        if (target != lv) return;
-        const int sel = ListView_GetNextItem(lv, -1, LVNI_SELECTED);
+        if (target != lv && target != st.tile_hwnd) return;
+        const int sel = (target == st.tile_hwnd) ? st.catalog_focused_row
+                                                 : ListView_GetNextItem(lv, -1, LVNI_SELECTED);
         if (sel < 0 || static_cast<size_t>(sel) >= st.catalog_rows.size()) return;
         const auto& row = st.catalog_rows[static_cast<size_t>(sel)];
 
         if (x == -1 && y == -1) {
             RECT rc{};
-            ListView_GetItemRect(lv, sel, &rc, LVIR_BOUNDS);
-            POINT pt{rc.left + 16, rc.bottom};
-            ClientToScreen(lv, &pt);
-            x = pt.x;
-            y = pt.y;
+            if (target == lv) {
+                ListView_GetItemRect(lv, sel, &rc, LVIR_BOUNDS);
+                POINT pt{rc.left + 16, rc.bottom};
+                ClientToScreen(lv, &pt);
+                x = pt.x;
+                y = pt.y;
+            } else {
+                GetWindowRect(target, &rc);
+                x = rc.left + 40;
+                y = rc.top + 40;
+            }
         }
 
         HMENU menu = CreatePopupMenu();
+        AppendMenuW(menu, MF_STRING, IDM_CTX_DETAILS, i18n::tr(IDS_CTX_DETAILS).c_str());
+        SetMenuDefaultItem(menu, IDM_CTX_DETAILS, FALSE);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, IDM_CTX_INSTALL, i18n::tr(IDS_MENU_ACT_INSTALL).c_str());
         AppendMenuW(menu, MF_STRING, IDM_CTX_DOWNLOAD, i18n::tr(IDS_BTN_DOWNLOAD_ONLY).c_str());
         if (row.installed) {
@@ -710,6 +847,78 @@ namespace ocapps::gui {
         }
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, x, y, 0, st.pages[0], nullptr);
         DestroyMenu(menu);
+    }
+
+    void catalog_on_tile_event(AppState& st, int row_idx, bool toggle_check, bool open_details) {
+        if (row_idx < 0 || static_cast<size_t>(row_idx) >= st.catalog_rows.size()) return;
+        const auto& row = st.catalog_rows[static_cast<size_t>(row_idx)];
+        HWND lv = GetDlgItem(st.pages[0], IDC_CAT_LIST);
+        st.populating_catalog = true;
+        ListView_SetItemState(lv, row_idx, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        if (toggle_check) {
+            const bool now_chk = (st.selected_keys.count(row.key) == 0);
+            if (now_chk) st.selected_keys.insert(row.key);
+            else st.selected_keys.erase(row.key);
+            ListView_SetCheckState(lv, row_idx, now_chk ? TRUE : FALSE);
+            update_install_button(st);
+        }
+        st.populating_catalog = false;
+        update_details_pane(st, row_idx);
+        if (open_details) {
+            catalog_open_details(st, row_idx);
+        }
+    }
+
+    void catalog_open_details(AppState& st, int row_idx) {
+        if (!st.details_hwnd || row_idx < 0 || static_cast<size_t>(row_idx) >= st.catalog_rows.size()) return;
+        const auto& row = st.catalog_rows[static_cast<size_t>(row_idx)];
+        st.details_open = true;
+        st.details_pkg_key = row.key;
+        set_catalog_chrome_visible(st, false);
+        details_view_show(st, row);
+        ShowWindow(st.details_hwnd, SW_SHOW);
+        SetWindowPos(st.details_hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    }
+
+    void catalog_close_details(AppState& st) {
+        if (!st.details_open) return;
+        st.details_open = false;
+        if (st.details_hwnd) {
+            ShowWindow(st.details_hwnd, SW_HIDE);
+        }
+        set_catalog_chrome_visible(st, true);
+        RECT rc{};
+        GetClientRect(st.pages[0], &rc);
+        catalog_layout(st, rc.right, rc.bottom);
+    }
+
+    void catalog_on_media_ready(AppState& st, const std::string& source) {
+        HWND lv = GetDlgItem(st.pages[0], IDC_CAT_LIST);
+        bool tile_dirty = false;
+        for (size_t i = 0; i < st.catalog_rows.size(); ++i) {
+            const auto& row = st.catalog_rows[i];
+            if (row.raw.icon.empty() || row.raw.icon != source) continue;
+            const auto inst_opt = st.state_db.get(row.pkg_id);
+            const auto icons = st.media_cache.get_or_build_pkg_icons(
+                row.key, row.raw.icon, row.resolved.effective, inst_opt ? &(*inst_opt) : nullptr);
+            if (st.pkg_icons_sm && icons.small_icon) {
+                LVITEMW item{};
+                item.mask = LVIF_IMAGE;
+                item.iItem = static_cast<int>(i);
+                if (ListView_GetItem(lv, &item) && item.iImage >= 0) {
+                    ImageList_ReplaceIcon(st.pkg_icons_sm, item.iImage, icons.small_icon);
+                    ListView_RedrawItems(lv, static_cast<int>(i), static_cast<int>(i));
+                }
+            }
+            if (static_cast<int>(i) == st.catalog_focused_row) {
+                SendMessageW(GetDlgItem(st.pages[0], IDC_CAT_DET_ICON), STM_SETICON,
+                             reinterpret_cast<WPARAM>(icons.large_icon), 0);
+            }
+            tile_dirty = true;
+        }
+        if (tile_dirty && st.tile_hwnd && IsWindowVisible(st.tile_hwnd)) {
+            InvalidateRect(st.tile_hwnd, nullptr, FALSE);
+        }
     }
 
     std::vector<model::Package> catalog_selected_packages(const AppState& st) {

@@ -31,6 +31,7 @@ namespace ocapps::gui {
         int win_w = 820;
         int win_h = 580;
         int tree_w = 230;
+        bool catalog_tiles = false;
         bool maximized = false;
     };
 

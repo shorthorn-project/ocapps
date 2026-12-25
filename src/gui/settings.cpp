@@ -95,6 +95,7 @@ namespace ocapps::gui {
         if (read_dword(key, L"WindowW", dw) && dw >= 640 && dw <= 4096) s.win_w = static_cast<int>(dw);
         if (read_dword(key, L"WindowH", dw) && dw >= 480 && dw <= 2160) s.win_h = static_cast<int>(dw);
         if (read_dword(key, L"TreeW", dw) && dw >= 130 && dw <= 500) s.tree_w = static_cast<int>(dw);
+        s.catalog_tiles = read_bool(key, L"CatalogTiles", s.catalog_tiles);
         s.maximized = read_bool(key, L"Maximized", s.maximized);
 
         RegCloseKey(key);
@@ -136,6 +137,7 @@ namespace ocapps::gui {
         write_dword(key, L"WindowW", static_cast<DWORD>(s.win_w));
         write_dword(key, L"WindowH", static_cast<DWORD>(s.win_h));
         write_dword(key, L"TreeW", static_cast<DWORD>(s.tree_w));
+        write_dword(key, L"CatalogTiles", s.catalog_tiles ? 1u : 0u);
         write_dword(key, L"Maximized", s.maximized ? 1u : 0u);
 
         RegCloseKey(key);
