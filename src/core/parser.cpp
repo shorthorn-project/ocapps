@@ -269,6 +269,8 @@ namespace ocapps::parser {
             pkg.name = get_str(ptab, "name", pkg.id);
             pkg.version = get_str(ptab, "version");
             pkg.description = get_str(ptab, "description");
+            pkg.icon = get_str(ptab, "icon");
+            pkg.screenshots = get_str_array(ptab, "screenshots");
             pkg.url = get_str(ptab, "url");
             pkg.sha256 = get_str(ptab, "sha256");
             if (pkg.sha256.empty()) {
@@ -414,6 +416,8 @@ namespace ocapps::parser {
             out += "name = " + escape_string(pkg.name) + "\n";
             if (!pkg.version.empty()) out += "version = " + escape_string(pkg.version) + "\n";
             if (!pkg.description.empty()) out += "description = " + escape_string(pkg.description) + "\n";
+            if (!pkg.icon.empty()) out += "icon = " + escape_string(pkg.icon) + "\n";
+            if (!pkg.screenshots.empty()) out += "screenshots = " + format_str_array(pkg.screenshots) + "\n";
             if (!pkg.url.empty()) out += "url = " + escape_string(pkg.url) + "\n";
             if (!pkg.sha256.empty()) out += "sha256 = " + escape_string(pkg.sha256) + "\n";
             if (pkg.type != model::PackageType::Auto) {

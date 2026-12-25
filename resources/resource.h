@@ -23,6 +23,7 @@
 #define IDM_CTX_UNINSTALL   1043
 #define IDM_CTX_COPY_URL    1044
 #define IDM_CTX_OPEN_DIR    1045
+#define IDM_CTX_DETAILS     1046
 
 #define IDM_TRAY_OPEN       1051
 #define IDM_TRAY_OCA        1052
@@ -47,6 +48,31 @@
 #define IDC_CAT_DET_DESC    2026
 #define IDC_CAT_DET_META    2027
 #define IDC_CAT_DET_WARN    2028
+#define IDC_CAT_VIEW_LIST   2029
+#define IDC_CAT_VIEW_TILES  2030
+#define IDC_CAT_TILES       2031
+#define IDC_CAT_DET_ICON    2032
+#define IDC_CAT_DET_MORE    2033
+
+#define IDC_DET_PANEL       2300
+#define IDC_DET_BACK        2301
+#define IDC_DET_REPO_LBL    2302
+#define IDC_DET_ICON        2303
+#define IDC_DET_NAME        2304
+#define IDC_DET_SUBTITLE    2305
+#define IDC_DET_STATUS      2306
+#define IDC_DET_INSTALL     2307
+#define IDC_DET_DOWNLOAD    2308
+#define IDC_DET_UNINSTALL   2309
+#define IDC_DET_DESC_GRP    2310
+#define IDC_DET_DESC        2311
+#define IDC_DET_META_LINE   2312
+#define IDC_DET_SS_GRP      2313
+#define IDC_DET_SS_CANVAS   2314
+#define IDC_DET_SS_PREV     2315
+#define IDC_DET_SS_NEXT     2316
+#define IDC_DET_SS_COUNTER  2317
+#define IDC_DET_SS_ZOOM     2318
 #define IDC_CAT_SILENT      2022
 #define IDC_CAT_NORESTART   2023
 #define IDC_CAT_DOWNLOAD    2024
@@ -391,3 +417,18 @@
 #define IDS_BALLOON_APPS_LINE       3281
 #define IDS_BALLOON_CLICK_HINT      3282
 #define IDS_TRAY_TIP                3283
+
+#define IDS_VIEW_LIST               3300
+#define IDS_VIEW_TILES              3301
+#define IDS_BTN_DETAILS             3302
+#define IDS_BTN_DETAILS_SS          3303
+#define IDS_BTN_BACK_CATALOG        3304
+#define IDS_DET_GRP_INFO            3305
+#define IDS_DET_GRP_SCREENSHOTS     3306
+#define IDS_DET_SS_LOADING          3307
+#define IDS_DET_SS_FAILED           3308
+#define IDS_DET_SS_PREV             3309
+#define IDS_DET_SS_NEXT             3310
+#define IDS_DET_SS_FULLSIZE         3311
+#define IDS_DET_SS_HINT             3312
+#define IDS_CTX_DETAILS             3313

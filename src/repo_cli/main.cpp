@@ -29,7 +29,8 @@ namespace {
                   << "  inspect <path>\n"
                   << "  reindex <dir>\n\n"
                   << "Package flags:\n"
-                  << "  --name, --version, --desc, --url, --sha256, --options, --type, --install-dir\n"
+                  << "  --name, --version, --desc, --icon, --screenshot <url|path> (repeatable)\n"
+                  << "  --clear-screenshots, --url, --sha256, --options, --type, --install-dir\n"
                   << "  --reboot, --deps \"a >= 1.0,b\", --opt-deps \"c\", --detect-reg, --detect-file\n"
                   << "  --min-oca, --min-cpu, --arch, --installer-spoof, --spoof, --wined3d\n"
                   << "  --layers \"A,B\", --targets \"path1,path2\"\n"
@@ -265,13 +266,15 @@ namespace {
         }
 
         struct PkgPatch {
-            std::optional<std::string> name, version, description, url, sha256, options, install_dir, detect_reg,
+            std::optional<std::string> name, version, description, icon, url, sha256, options, install_dir, detect_reg,
                 detect_file, min_oca, installer_spoof, spoof;
             std::optional<model::PackageType> type;
             std::optional<model::CpuLevel> min_cpu;
             std::optional<model::Arch> arch;
             std::optional<bool> reboot, wined3d;
             std::optional<std::vector<std::string>> layers, targets;
+            std::vector<std::string> screenshots_add;
+            bool clear_screenshots = false;
             std::optional<std::vector<model::DepSpec>> deps, optional_deps;
             std::vector<std::string> suggested_deps;
             model::Arch inspected_arch = model::Arch::Any;
@@ -286,7 +289,13 @@ namespace {
             if (flag == "--name") patch.name = next();
             else if (flag == "--version") patch.version = next();
             else if (flag == "--desc") patch.description = next();
-            else if (flag == "--url") patch.url = next();
+            else if (flag == "--icon") patch.icon = next();
+            else if (flag == "--screenshot") {
+                std::string s = next();
+                if (!s.empty()) patch.screenshots_add.push_back(std::move(s));
+            } else if (flag == "--clear-screenshots") {
+                patch.clear_screenshots = true;
+            } else if (flag == "--url") patch.url = next();
             else if (flag == "--sha256") patch.sha256 = next();
             else if (flag == "--options") patch.options = next();
             else if (flag == "--type") patch.type = model::parse_package_type(next());
@@ -362,6 +371,13 @@ namespace {
         if (patch.name) target->name = *patch.name;
         if (patch.version) target->version = *patch.version;
         if (patch.description) target->description = *patch.description;
+        if (patch.icon) target->icon = *patch.icon;
+        if (patch.clear_screenshots) target->screenshots.clear();
+        for (const auto& ss : patch.screenshots_add) {
+            if (std::find(target->screenshots.begin(), target->screenshots.end(), ss) == target->screenshots.end()) {
+                target->screenshots.push_back(ss);
+            }
+        }
         if (patch.reboot) target->reboot = *patch.reboot;
         if (patch.min_oca) target->requires_sys.min_oca = *patch.min_oca;
         if (patch.installer_spoof) target->oca.installer_spoof = *patch.installer_spoof;

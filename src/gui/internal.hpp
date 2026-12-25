@@ -17,6 +17,7 @@
 #include "ocapps/core/repo.hpp"
 #include "ocapps/core/system.hpp"
 #include "ocapps/gui/i18n.hpp"
+#include "ocapps/gui/media.hpp"
 #include "ocapps/gui/settings.hpp"
 #include "../../resources/resource.h"
 
@@ -34,6 +35,7 @@ namespace ocapps::gui {
     constexpr UINT WM_APP_OCA_DONE = WM_APP + 3;
     constexpr UINT WM_APP_TRAY = WM_APP + 4;
     constexpr UINT WM_APP_RESTORE = WM_APP + 5;
+    constexpr UINT WM_APP_MEDIA_READY = WM_APP + 6;
     constexpr UINT WM_APP_INST_STAGE = WM_APP + 10;
     constexpr UINT WM_APP_INST_LOG = WM_APP + 11;
     constexpr UINT WM_APP_INST_DONE = WM_APP + 12;
@@ -94,7 +96,9 @@ namespace ocapps::gui {
         HFONT bold_font = nullptr;
         HFONT mono_font = nullptr;
         HIMAGELIST tree_icons = nullptr;
+        HIMAGELIST pkg_icons_sm = nullptr;
         HICON app_icon_sm = nullptr;
+        media::MediaCache media_cache;
 
         model::AppConfig ctx;
         GuiSettings settings;
@@ -129,6 +133,11 @@ namespace ocapps::gui {
         std::string filter_cat_id;
         std::vector<CatalogRow> catalog_rows;
         std::set<std::string> selected_keys;
+        int catalog_focused_row = -1;
+        HWND tile_hwnd = nullptr;
+        HWND details_hwnd = nullptr;
+        bool details_open = false;
+        std::string details_pkg_key;
 
         std::vector<InstalledRow> installed_rows;
         std::vector<i18n::LangEntry> langs;
@@ -163,7 +172,22 @@ namespace ocapps::gui {
     bool catalog_on_command(AppState& st, WORD id, WORD code, HWND ctrl);
     bool catalog_on_notify(AppState& st, NMHDR* hdr, LRESULT& out);
     void catalog_on_context_menu(AppState& st, HWND target, int x, int y);
+    void catalog_on_media_ready(AppState& st, const std::string& source);
+    void catalog_open_details(AppState& st, int row_idx);
+    void catalog_close_details(AppState& st);
+    void catalog_on_tile_event(AppState& st, int row_idx, bool toggle_check, bool open_details);
     std::vector<model::Package> catalog_selected_packages(const AppState& st);
+
+    HWND tile_view_create(AppState& st, HWND parent, UINT id);
+    void tile_view_refresh(AppState& st);
+    void tile_view_set_selected(AppState& st, int idx);
+
+    HWND details_view_create(AppState& st, HWND parent);
+    void details_view_layout(AppState& st, int w, int h);
+    void details_view_retranslate(AppState& st);
+    void details_view_show(AppState& st, const CatalogRow& row);
+    void details_view_on_media_ready(AppState& st, const std::string& source);
+    bool details_view_handle_escape(AppState& st);
 
     void installed_create(AppState& st, HWND parent);
     void installed_layout(AppState& st, int w, int h);

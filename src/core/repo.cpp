@@ -317,8 +317,23 @@ namespace ocapps::repo {
                     }
                     try {
                         model::Category cat = parser::parse_category_file(ref.id, local_cat);
+                        auto resolve_media = [&](std::string& ref_str) {
+                            if (ref_str.empty() || is_http_url(ref_str)) return;
+                            if (is_remote) {
+                                ref_str = join_url(src.path_or_url, ref_str);
+                            } else {
+                                const std::filesystem::path p(ref_str);
+                                if (!p.is_absolute()) {
+                                    ref_str = (local_root / p).lexically_normal().string();
+                                }
+                            }
+                        };
                         for (auto& pkg : cat.packages) {
                             pkg.repo_id = src.id;
+                            resolve_media(pkg.icon);
+                            for (auto& ss : pkg.screenshots) {
+                                resolve_media(ss);
+                            }
                         }
                         repo.categories.push_back(std::move(cat));
                     } catch (const std::exception& e) {
